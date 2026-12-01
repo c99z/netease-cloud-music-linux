@@ -33,6 +33,15 @@ QtObject {
     readonly property color stage: "#2b2422"
     readonly property string font: "Noto Sans CJK SC"
 
+    // Shared motion tokens: tactile press, crisp ease-out entrances, calm tonal transitions.
+    readonly property int durPress: 110
+    readonly property int durHover: 150
+    readonly property int durMove: 240
+    readonly property int durEnter: 280
+    readonly property int durSlow: 420
+    readonly property var curveOut: [0.23, 1.0, 0.32, 1.0, 1.0, 1.0]
+    readonly property var curveInOut: [0.65, 0.0, 0.35, 1.0, 1.0, 1.0]
+
     // Fill for anything clickable: the resting colour, washed lighter (on dark
     // surfaces) or darker (on light ones) while hovered or pressed. The wash is
     // translucent so it reads on any background, including the now-playing stage.

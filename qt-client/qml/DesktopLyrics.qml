@@ -6,20 +6,31 @@ import QtQuick.Window
 import QtMultimedia
 import QtCore
 
-// Floating desktop lyric window supporting 3 manually switchable styles:
+// Floating desktop lyric window supporting 4 manually switchable styles:
 // - "vinyl": 黑胶胶囊 (B) — spinning vinyl disc cover, equalizer/controls swap, bottom hairline progress
 // - "stage": 舞台双轨 (C) — left accent rail, dual-track alternating lines, hover top bar
 // - "card":  唱片铭牌 (D) — Theme.dark-adaptive frosted card with album cover & timestamp
-// Plus persistent style, font size, backdropOpacity, and contentOpacity controls.
+// - "pure":  透明纯字 (E) — text-only, completely transparent background, customizable text color (default sakura pink)
+// Plus persistent style, font size, text color, backdropOpacity, and contentOpacity controls.
 Window {
     id: strip
     required property Library library
     property bool shown: false
     property bool locked: false
     property int fontSize: 22
-    property string styleMode: "vinyl" // "vinyl" | "stage" | "card"
+    property string styleMode: "vinyl" // "vinyl" | "stage" | "card" | "pure"
     property real backdropOpacity: 0.78
     property real contentOpacity: 0.94
+    readonly property string defaultPureTextColor: "#ff6da5"
+    property string pureTextColor: defaultPureTextColor
+    property real pureHue: 0.936
+    property real pureSat: 1.0
+    property real pureLightness: 0.714
+    // While locked the window lets every click through, so it cannot see the mouse. Resting the
+    // pointer on the lyrics for a moment makes it clickable again ("peeking") and shows an
+    // unlock button; leaving restores click-through.
+    property bool peeking: false
+    property int restMs: 0
     signal lockedByUser()
 
     readonly property var lines: library.lyrics
@@ -38,8 +49,79 @@ Window {
     readonly property var styleOptions: [
         { key: "vinyl", label: "黑胶胶囊", shortLabel: "B · 胶囊" },
         { key: "stage", label: "舞台双轨", shortLabel: "C · 双轨" },
-        { key: "card",  label: "唱片铭牌", shortLabel: "D · 铭牌" }
+        { key: "card",  label: "唱片铭牌", shortLabel: "D · 铭牌" },
+        { key: "pure",  label: "透明纯字", shortLabel: "E · 纯字" }
     ]
+
+    readonly property var pureColorPresets: [
+        { name: "樱花粉", hex: "#ff6da5" },
+        { name: "蜜桃粉", hex: "#ff9bb5" },
+        { name: "莓果玫", hex: "#ff4f86" },
+        { name: "云朵白", hex: "#ffffff" },
+        { name: "晴空蓝", hex: "#6ec8ff" },
+        { name: "薄荷青", hex: "#63e6be" },
+        { name: "香芋紫", hex: "#c59bff" },
+        { name: "暖杏金", hex: "#ffd166" }
+    ]
+
+    function resolvePureColor(raw: string): color {
+        if (raw && /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(raw))
+            return Qt.color(raw)
+        return Qt.color(defaultPureTextColor)
+    }
+
+    function mixColors(a: color, b: color, t: real): color {
+        const k = Math.max(0, Math.min(1, t))
+        return Qt.rgba(a.r + (b.r - a.r) * k,
+                       a.g + (b.g - a.g) * k,
+                       a.b + (b.b - a.b) * k,
+                       a.a + (b.a - a.a) * k)
+    }
+
+    function colorLuminance(c: color): real {
+        return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+    }
+
+    function colorToHex(c: color): string {
+        const hex2 = (v) => Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, "0")
+        return "#" + hex2(c.r) + hex2(c.g) + hex2(c.b)
+    }
+
+    function syncHslFromColor(hex: string) {
+        const c = resolvePureColor(hex)
+        if (c.hslHue >= 0)
+            pureHue = Math.max(0, Math.min(1, c.hslHue))
+        pureSat = Math.max(0, Math.min(1, c.hslSaturation))
+        pureLightness = Math.max(0.20, Math.min(1.0, c.hslLightness))
+    }
+
+    readonly property color pureColor: resolvePureColor(pureTextColor)
+    readonly property real pureColorLum: colorLuminance(pureColor)
+    readonly property bool pureIsDark: pureColorLum < 0.28
+    readonly property bool pureIsNearWhite: pureColorLum > 0.88 && pureColor.hslSaturation < 0.18
+    readonly property color pureSungColor: pureColor
+    readonly property color pureBaseColor: {
+        if (current < 0)
+            return pureColor
+        if (pureIsNearWhite)
+            return Qt.rgba(pureColor.r, pureColor.g, pureColor.b, 0.56)
+        if (pureIsDark)
+            return mixColors(pureColor, Qt.color("#ffffff"), 0.40)
+        return mixColors(pureColor, Qt.color("#ffffff"), 0.42)
+    }
+    readonly property color pureSecondColor: {
+        if (pureIsNearWhite)
+            return Qt.rgba(1, 1, 1, 0.82)
+        if (pureIsDark)
+            return mixColors(pureColor, Qt.color("#ffffff"), 0.24)
+        const soft = mixColors(pureColor, Qt.color("#ffffff"), 0.25)
+        return Qt.rgba(soft.r, soft.g, soft.b, 0.90)
+    }
+    readonly property color pureShadowColor: pureIsDark
+                                           ? Qt.rgba(1, 1, 1, 0.68)
+                                           : pureIsNearWhite
+                                             ? Qt.rgba(0, 0, 0, 0.65)
+                                             : Qt.rgba(32 / 255, 10 / 255, 22 / 255, 0.45)
 
     function styleLabel(key: string): string {
         for (const item of styleOptions) {
@@ -50,15 +132,15 @@ Window {
     }
 
     function cycleStyle() {
-        const order = ["vinyl", "stage", "card"]
+        const order = ["vinyl", "stage", "card", "pure"]
         const idx = order.indexOf(styleMode)
         styleMode = order[(idx + 1) % order.length]
     }
 
     width: {
         const cap = Math.min(820, Math.max(540, Screen.width * .48))
-        if (styleMode === "stage")
-            return Math.min(860, Math.max(580, cap + 30))
+        if (styleMode === "stage" || styleMode === "pure")
+            return Math.min(880, Math.max(580, cap + 40))
         return cap
     }
     height: Math.max(110, Math.ceil(shell.implicitHeight + (settingsPopup.visible ? settingsPopup.height + 14 : 0) + 16))
@@ -67,7 +149,7 @@ Window {
     color: "transparent"
     title: "桌面歌词"
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
-           | (locked ? Qt.WindowTransparentForInput : 0)
+           | (locked && !peeking ? Qt.WindowTransparentForInput : 0)
 
     Settings {
         category: "desktopLyrics"
@@ -77,13 +159,17 @@ Window {
         property alias styleMode: strip.styleMode
         property alias backdropOpacity: strip.backdropOpacity
         property alias contentOpacity: strip.contentOpacity
+        property alias pureTextColor: strip.pureTextColor
         property alias x: strip.x
         property alias y: strip.y
     }
 
     Component.onCompleted: {
-        if (!["vinyl", "stage", "card"].includes(styleMode))
+        if (!["vinyl", "stage", "card", "pure"].includes(styleMode))
             styleMode = "vinyl"
+        if (!/^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(pureTextColor))
+            pureTextColor = defaultPureTextColor
+        syncHslFromColor(pureTextColor)
         clock.sync()
         if ((x <= 0 && y <= 0) || x > Screen.desktopAvailableWidth || y > Screen.desktopAvailableHeight) {
             x = Screen.virtualX + (Screen.width - width) / 2
@@ -102,6 +188,26 @@ Window {
     onLockedChanged: {
         if (locked)
             settingsPopup.visible = false
+        peeking = false
+        restMs = 0
+    }
+    Timer {
+        interval: 150
+        repeat: true
+        running: strip.visible && strip.locked
+        onRunningChanged: if (!running) { strip.peeking = false; strip.restMs = 0 }
+        onTriggered: {
+            const p = strip.library.cursorPosition()
+            const inside = p.x >= strip.x && p.x < strip.x + strip.width
+                           && p.y >= strip.y && p.y < strip.y + strip.height
+            if (!inside) {
+                strip.restMs = 0
+                strip.peeking = false
+            } else if (!strip.peeking) {
+                strip.restMs += interval
+                strip.peeking = strip.restMs >= 700
+            }
+        }
     }
     Connections {
         target: strip.library
@@ -283,6 +389,8 @@ Window {
         property color sungColor: "#ffffff"
         property color shadowColor: "#a6000000"
         property bool softShadow: true
+        property int textStyle: softShadow ? Text.Raised : Text.Normal
+        property int fontWeight: Font.DemiBold
         property int alignment: Text.AlignLeft
 
         implicitHeight: Math.ceil(pixelSize * 1.38)
@@ -306,7 +414,7 @@ Window {
             color: kLine.baseColor
             font.family: Theme.font
             font.pixelSize: kLine.pixelSize
-            font.weight: Font.DemiBold
+            font.weight: kLine.fontWeight
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: 13
             elide: Text.ElideRight
@@ -314,7 +422,7 @@ Window {
             verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             renderType: Text.QtRendering
-            style: kLine.softShadow ? Text.Raised : Text.Normal
+            style: kLine.textStyle
             styleColor: kLine.shadowColor
         }
 
@@ -380,7 +488,7 @@ Window {
                 color: kLine.sungColor
                 font.family: Theme.font
                 font.pixelSize: kLine.pixelSize
-                font.weight: Font.DemiBold
+                font.weight: kLine.fontWeight
                 fontSizeMode: Text.HorizontalFit
                 minimumPixelSize: 13
                 elide: Text.ElideRight
@@ -388,7 +496,7 @@ Window {
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 renderType: Text.QtRendering
-                style: kLine.softShadow ? Text.Raised : Text.Normal
+                style: kLine.textStyle
                 styleColor: kLine.shadowColor
             }
         }
@@ -456,11 +564,41 @@ Window {
             onClicked: strip.cycleStyle()
         }
         StripButton {
+            visible: strip.styleMode !== "pure"
             lightMode: tbRow.lightMode
             symbol: "opacity"
             selected: settingsPopup.visible
             text: "外观与透明度"
             onClicked: settingsPopup.visible = !settingsPopup.visible
+        }
+        AbstractButton {
+            id: colorSettingsBtn
+            visible: strip.styleMode === "pure"
+            width: 28
+            height: 28
+            hoverEnabled: true
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            onClicked: settingsPopup.visible = !settingsPopup.visible
+            ToolTip.visible: hovered
+            ToolTip.delay: 450
+            ToolTip.text: "文字颜色与外观"
+            background: Rectangle {
+                radius: 14
+                color: settingsPopup.visible
+                       ? Qt.rgba(1, 1, 1, 0.22)
+                       : Theme.interactive("transparent", colorSettingsBtn.hovered, colorSettingsBtn.down, true)
+            }
+            contentItem: Item {
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 14
+                    height: 14
+                    radius: 7
+                    color: strip.pureColor
+                    border.width: settingsPopup.visible ? 2 : 1.5
+                    border.color: settingsPopup.visible ? "#ffffff" : "#d9ffffff"
+                }
+            }
         }
         StripButton {
             lightMode: tbRow.lightMode
@@ -500,6 +638,41 @@ Window {
             }
         }
 
+        Rectangle {
+            id: unlockPill
+            z: 20
+            visible: strip.locked && strip.peeking
+            anchors.centerIn: shell
+            implicitWidth: unlockRow.implicitWidth + 28
+            implicitHeight: 36
+            radius: height / 2
+            color: unlockTap.pressed ? "#ee2a2a2a" : "#e61c1c1c"
+            border.color: "#40ffffff"
+            Row {
+                id: unlockRow
+                anchors.centerIn: parent
+                spacing: 7
+                Symbol {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 15
+                    height: 15
+                    name: "lock"
+                    tint: "white"
+                }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "点击解锁"
+                    color: "white"
+                    font.pixelSize: 13
+                }
+            }
+            TapHandler {
+                id: unlockTap
+                onTapped: strip.locked = false
+            }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+        }
+
         Item {
             id: shell
             anchors.top: parent.top
@@ -511,6 +684,8 @@ Window {
                     return Math.max(76, Math.round(strip.fontSize * 2.55) + 24)
                 if (strip.styleMode === "stage")
                     return Math.max(104, Math.round(strip.fontSize * 2.65) + 52)
+                if (strip.styleMode === "pure")
+                    return Math.max(108, Math.round(strip.fontSize * 2.55) + 52)
                 return Math.max(88, Math.round(strip.fontSize * 2.45) + 42)
             }
             opacity: strip.hovering ? 1.0 : strip.contentOpacity
@@ -1002,6 +1177,91 @@ Window {
                 }
             }
 
+            // =================================================================
+            // STYLE E: 透明纯字 · 纯文字完全透明 ("pure")
+            // =================================================================
+            Item {
+                id: pureCard
+                anchors.fill: parent
+                visible: strip.styleMode === "pure"
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 14
+                    anchors.topMargin: 2
+                    anchors.bottomMargin: 6
+                    spacing: 4
+
+                    // Floating hover toolbar pill; completely invisible at rest so only text floats
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 34
+
+                        Rectangle {
+                            anchors.centerIn: parent
+                            implicitWidth: pureToolbar.implicitWidth + 16
+                            implicitHeight: 32
+                            radius: 16
+                            color: "#dd181820"
+                            border.width: 1
+                            border.color: "#2bffffff"
+                            opacity: strip.hovering ? 1 : 0
+                            scale: strip.hovering ? 1.0 : 0.96
+                            enabled: opacity > 0
+                            Behavior on opacity { NumberAnimation { duration: 150 } }
+                            Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+                            ToolbarButtons {
+                                id: pureToolbar
+                                anchors.centerIn: parent
+                                compact: true
+                            }
+                        }
+                    }
+
+                    // Pure floating centered lyrics with zero backdrop
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
+                        spacing: 3
+
+                        KaraokeLine {
+                            Layout.fillWidth: true
+                            text: strip.firstText
+                            words: strip.currentWords
+                            position: clock.position
+                            pixelSize: Math.max(20, Math.round(strip.fontSize * 1.12))
+                            progress: strip.progress
+                            active: strip.current >= 0
+                            baseColor: strip.pureBaseColor
+                            sungColor: strip.pureSungColor
+                            shadowColor: strip.pureShadowColor
+                            textStyle: Text.Raised
+                            fontWeight: Font.Bold
+                            alignment: Text.AlignHCenter
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            visible: text.length > 0
+                            text: strip.secondText
+                            color: strip.pureSecondColor
+                            font.family: Theme.font
+                            font.pixelSize: Math.max(13, Math.round(strip.fontSize * 0.64))
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                            horizontalAlignment: Text.AlignHCenter
+                            textFormat: Text.PlainText
+                            renderType: Text.QtRendering
+                            style: Text.Raised
+                            styleColor: strip.pureShadowColor
+                        }
+                    }
+                }
+            }
+
             // Shared hover catcher over the whole toolbar region inside any style
             HoverHandler {
                 id: toolbarHover
@@ -1009,12 +1269,12 @@ Window {
         }
 
         // =====================================================================
-        // Settings Popover Panel (style switcher + dual opacity sliders)
+        // Settings Popover Panel (style switcher + color / opacity controls)
         // =====================================================================
         Rectangle {
             id: settingsPopup
             visible: false
-            width: Math.min(460, strip.width - 24)
+            width: Math.min(500, strip.width - 24)
             height: settingsCol.implicitHeight + 24
             anchors.top: shell.bottom
             anchors.topMargin: 8
@@ -1080,9 +1340,221 @@ Window {
                     }
                 }
 
-                // Backdrop opacity slider
+                // Pure-text mode color presets & fine-tuning sliders
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: strip.styleMode === "pure"
+                    spacing: 9
+
+                    // Curated color swatches + hex display
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Label {
+                            Layout.preferredWidth: 64
+                            text: "文字颜色"
+                            color: "#cfc9c5"
+                            font.pixelSize: 12
+                        }
+                        Row {
+                            spacing: 7
+                            Repeater {
+                                model: strip.pureColorPresets
+                                delegate: AbstractButton {
+                                    id: swatchBtn
+                                    required property var modelData
+                                    readonly property bool selected: strip.pureTextColor.toLowerCase() === modelData.hex.toLowerCase()
+                                    width: 24
+                                    height: 24
+                                    hoverEnabled: true
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 300
+                                    ToolTip.text: modelData.name
+                                    onClicked: {
+                                        strip.pureTextColor = modelData.hex
+                                        strip.syncHslFromColor(modelData.hex)
+                                    }
+                                    background: Rectangle {
+                                        radius: 12
+                                        color: "transparent"
+                                        border.width: swatchBtn.selected ? 2 : (swatchBtn.hovered ? 1.5 : 0)
+                                        border.color: swatchBtn.selected ? "#ffffff" : "#80ffffff"
+                                    }
+                                    contentItem: Item {
+                                        Rectangle {
+                                            anchors.centerIn: parent
+                                            width: 16
+                                            height: 16
+                                            radius: 8
+                                            color: swatchBtn.modelData.hex
+                                            border.width: 1
+                                            border.color: "#38ffffff"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Item { Layout.fillWidth: true }
+                        Rectangle {
+                            implicitWidth: hexLabel.implicitWidth + 14
+                            implicitHeight: 22
+                            radius: 6
+                            color: "#18ffffff"
+                            border.width: 1
+                            border.color: "#22ffffff"
+                            Row {
+                                id: hexLabel
+                                anchors.centerIn: parent
+                                spacing: 5
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 8
+                                    height: 8
+                                    radius: 4
+                                    color: strip.pureColor
+                                }
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: strip.pureTextColor.toUpperCase()
+                                    color: "#e8e2df"
+                                    font.pixelSize: 11
+                                    font.family: "monospace"
+                                }
+                            }
+                        }
+                    }
+
+                    // Rainbow Hue Slider
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Label {
+                            Layout.preferredWidth: 64
+                            text: "色相调节"
+                            color: "#cfc9c5"
+                            font.pixelSize: 12
+                        }
+                        Slider {
+                            id: hueSlider
+                            Layout.fillWidth: true
+                            implicitHeight: 18
+                            from: 0.0
+                            to: 1.0
+                            stepSize: 0.004
+                            value: strip.pureHue
+                            hoverEnabled: true
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            onMoved: {
+                                strip.pureHue = value
+                                if (strip.pureSat < 0.25)
+                                    strip.pureSat = 1.0
+                                if (strip.pureLightness > 0.95)
+                                    strip.pureLightness = 0.75
+                                strip.pureTextColor = strip.colorToHex(Qt.hsla(strip.pureHue, strip.pureSat, strip.pureLightness, 1.0))
+                            }
+                            background: Rectangle {
+                                x: hueSlider.leftPadding
+                                y: hueSlider.topPadding + (hueSlider.availableHeight - height) / 2
+                                width: hueSlider.availableWidth
+                                height: 6
+                                radius: 3
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop { position: 0.00; color: "#ff4d4d" }
+                                    GradientStop { position: 0.17; color: "#ffd84d" }
+                                    GradientStop { position: 0.33; color: "#4dff88" }
+                                    GradientStop { position: 0.50; color: "#4dd2ff" }
+                                    GradientStop { position: 0.67; color: "#6e7bff" }
+                                    GradientStop { position: 0.83; color: "#e066ff" }
+                                    GradientStop { position: 1.00; color: "#ff4d79" }
+                                }
+                            }
+                            handle: Rectangle {
+                                x: hueSlider.leftPadding + hueSlider.visualPosition * (hueSlider.availableWidth - width)
+                                y: hueSlider.topPadding + (hueSlider.availableHeight - height) / 2
+                                width: 14
+                                height: 14
+                                radius: 7
+                                color: Qt.hsla(strip.pureHue, 1.0, 0.70, 1.0)
+                                border.color: "#ffffff"
+                                border.width: 2
+                            }
+                        }
+                        Label {
+                            Layout.preferredWidth: 38
+                            horizontalAlignment: Text.AlignRight
+                            text: Math.round(strip.pureHue * 360) + "°"
+                            color: "#f4efec"
+                            font.pixelSize: 12
+                        }
+                    }
+
+                    // Lightness / Tone Slider
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Label {
+                            Layout.preferredWidth: 64
+                            text: "明暗浓淡"
+                            color: "#cfc9c5"
+                            font.pixelSize: 12
+                        }
+                        Slider {
+                            id: lightSlider
+                            Layout.fillWidth: true
+                            implicitHeight: 18
+                            from: 0.22
+                            to: 1.0
+                            stepSize: 0.01
+                            value: strip.pureLightness
+                            hoverEnabled: true
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            onMoved: {
+                                strip.pureLightness = value
+                                if (value < 0.99 && strip.pureSat < 0.15)
+                                    strip.pureSat = 0.85
+                                strip.pureTextColor = strip.colorToHex(Qt.hsla(strip.pureHue, value >= 0.99 ? 0.0 : strip.pureSat, strip.pureLightness, 1.0))
+                            }
+                            background: Rectangle {
+                                x: lightSlider.leftPadding
+                                y: lightSlider.topPadding + (lightSlider.availableHeight - height) / 2
+                                width: lightSlider.availableWidth
+                                height: 6
+                                radius: 3
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop { position: 0.00; color: Qt.hsla(strip.pureHue, 0.9, 0.22, 1.0) }
+                                    GradientStop { position: 0.45; color: Qt.hsla(strip.pureHue, 1.0, 0.56, 1.0) }
+                                    GradientStop { position: 0.72; color: Qt.hsla(strip.pureHue, 1.0, 0.76, 1.0) }
+                                    GradientStop { position: 1.00; color: "#ffffff" }
+                                }
+                            }
+                            handle: Rectangle {
+                                x: lightSlider.leftPadding + lightSlider.visualPosition * (lightSlider.availableWidth - width)
+                                y: lightSlider.topPadding + (lightSlider.availableHeight - height) / 2
+                                width: 14
+                                height: 14
+                                radius: 7
+                                color: strip.pureColor
+                                border.color: "#ffffff"
+                                border.width: 2
+                            }
+                        }
+                        Label {
+                            Layout.preferredWidth: 38
+                            horizontalAlignment: Text.AlignRight
+                            text: Math.round(strip.pureLightness * 100) + "%"
+                            color: "#f4efec"
+                            font.pixelSize: 12
+                        }
+                    }
+                }
+
+                // Backdrop opacity slider (only applies to styles with a backdrop card)
                 RowLayout {
                     Layout.fillWidth: true
+                    visible: strip.styleMode !== "pure"
                     spacing: 10
                     Label {
                         Layout.preferredWidth: 74
@@ -1112,7 +1584,7 @@ Window {
                     Layout.fillWidth: true
                     spacing: 10
                     Label {
-                        Layout.preferredWidth: 74
+                        Layout.preferredWidth: strip.styleMode === "pure" ? 64 : 74
                         text: "静置透明"
                         color: "#cfc9c5"
                         font.pixelSize: 12
@@ -1134,12 +1606,12 @@ Window {
                     }
                 }
 
-                // Quick presets + close
+                // Quick presets / Pure footer + close
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 6
                     Repeater {
-                        model: [
+                        model: strip.styleMode === "pure" ? [] : [
                             { label: "纯字悬浮", bg: 0.0, fg: 0.95 },
                             { label: "轻雾通透", bg: 0.55, fg: 0.92 },
                             { label: "稳重护眼", bg: 0.88, fg: 1.0 },
@@ -1169,6 +1641,34 @@ Window {
                                 font.pixelSize: 11
                                 verticalAlignment: Text.AlignVCenter
                             }
+                        }
+                    }
+                    AbstractButton {
+                        id: resetPinkBtn
+                        visible: strip.styleMode === "pure"
+                        enabled: strip.pureTextColor.toLowerCase() !== strip.defaultPureTextColor
+                        implicitHeight: 24
+                        leftPadding: 10
+                        rightPadding: 10
+                        hoverEnabled: true
+                        HoverHandler { cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                        onClicked: {
+                            strip.pureTextColor = strip.defaultPureTextColor
+                            strip.syncHslFromColor(strip.defaultPureTextColor)
+                        }
+                        background: Rectangle {
+                            radius: 12
+                            color: resetPinkBtn.enabled
+                                   ? (resetPinkBtn.hovered ? "#30ff7eb3" : "#1eff7eb3")
+                                   : "#10ffffff"
+                            border.width: 1
+                            border.color: resetPinkBtn.enabled ? "#55ff7eb3" : "#18ffffff"
+                        }
+                        contentItem: Label {
+                            text: resetPinkBtn.enabled ? "恢复默认樱花粉" : "当前为默认樱花粉"
+                            color: resetPinkBtn.enabled ? "#ffc7df" : "#8e8886"
+                            font.pixelSize: 11
+                            verticalAlignment: Text.AlignVCenter
                         }
                     }
                     Item { Layout.fillWidth: true }

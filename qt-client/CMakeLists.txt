@@ -11,10 +11,16 @@ qt_add_executable(record-room
     src/main.cpp
     src/Library.cpp
     src/Library.h
+    src/AudioAnalyzer.cpp
+    src/AudioAnalyzer.h
+    src/LyricDirector.cpp
+    src/LyricDirector.h
     src/AudioCache.cpp
     src/AudioCache.h
     src/AudioStream.cpp
     src/AudioStream.h
+    src/BitrateMeter.cpp
+    src/BitrateMeter.h
     src/ResponseStore.cpp
     src/ResponseStore.h
     src/TrackModel.cpp
@@ -27,6 +33,8 @@ qt_add_executable(record-room
     src/QrCode.h
     src/AntiCheat.cpp
     src/AntiCheat.h
+    src/CoverPalette.cpp
+    src/CoverPalette.h
     src/Mpris.cpp
     src/Mpris.h
 )
@@ -64,6 +72,8 @@ qt_add_qml_module(record-room
         qml/TrackList.qml
         qml/PlayerBar.qml
         qml/DesktopLyrics.qml
+        qml/FluidBackdrop.qml
+        qml/KineticLyricsStage.qml
         qml/NowPlayingPage.qml
         qml/Sidebar.qml
         qml/BrowsePage.qml

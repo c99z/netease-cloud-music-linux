@@ -50,6 +50,22 @@ Item {
             onTriggered: if (typeof prefetcher !== "undefined") prefetcher.prefetchCollection(card.modelData)
         }
         onHoveredChanged: hovered ? warm.restart() : warm.stop()
+        // Cards scrolling under a still pointer stay put; hover effects wait for the grid to stop.
+        readonly property bool scrolling: view.moving
+        readonly property bool pointed: (card.hovered || playButton.hovered) && !card.scrolling
+        readonly property bool lifted: card.pointed && !card.down
+        scale: card.down ? 0.975 : 1.0
+        Behavior on scale { NumberAnimation { duration: Theme.durPress; easing.type: Easing.OutCubic } }
+        transform: Translate {
+            y: card.lifted ? -4 : 0
+            Behavior on y {
+                NumberAnimation {
+                    duration: Theme.durMove
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.curveOut
+                }
+            }
+        }
         background: Rectangle {
             radius: 10
             color: card.poster ? Theme.stage : "transparent"
@@ -63,11 +79,22 @@ Item {
                 width: card.round ? parent.width * .78 : parent.width
                 height: width
                 anchors.horizontalCenter: parent.horizontalCenter
+                // Clipping splits rendering batches, so only clip while the cover is zoomed.
+                clip: cardCover.scale > 1
                 Cover {
+                    id: cardCover
                     anchors.fill: parent
                     round: card.round
                     edge: 10
                     source: card.modelData.art || ""
+                    scale: card.lifted ? 1.045 : 1.0
+                    Behavior on scale {
+                        NumberAnimation {
+                            duration: Theme.durEnter
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.curveOut
+                        }
+                    }
                 }
                 Rectangle {
                     id: art
@@ -135,7 +162,8 @@ Item {
                     }
                 }
                 Rectangle {
-                    visible: (card.hovered || playButton.hovered) && !card.round && card.modelData.kind !== "sceneCategory"
+                    id: playOrb
+                    readonly property bool shown: card.pointed && !card.round && card.modelData.kind !== "sceneCategory"
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     anchors.margins: 10
@@ -143,6 +171,27 @@ Item {
                     height: 36
                     radius: 18
                     color: "#f2ffffff"
+                    opacity: shown ? 1.0 : 0.0
+                    visible: opacity > 0.01
+                    scale: playButton.hovered ? 1.09 : shown ? 1.0 : 0.82
+                    transform: Translate {
+                        y: playOrb.shown ? 0 : 6
+                        Behavior on y {
+                            NumberAnimation {
+                                duration: 220
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: Theme.curveOut
+                            }
+                        }
+                    }
+                    Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+                    Behavior on scale {
+                        NumberAnimation {
+                            duration: 200
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.curveOut
+                        }
+                    }
                     Symbol {
                         anchors.centerIn: parent
                         anchors.horizontalCenterOffset: 1
@@ -190,7 +239,8 @@ Item {
                     width: parent.width
                     text: card.modelData.title || ""
                     textFormat: Text.PlainText
-                    color: card.hovered ? Theme.accent : Theme.text
+                    color: card.pointed ? Theme.accent : Theme.text
+                    Behavior on color { ColorAnimation { duration: Theme.durHover } }
                     font.pixelSize: 13
                     elide: Text.ElideRight
                     horizontalAlignment: card.round ? Text.AlignHCenter : Text.AlignLeft

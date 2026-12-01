@@ -22,27 +22,28 @@ public:
         qint64 size = 0;
         QString extension;
         bool preview = false;
+        QString level;
+        int bitrate = 0;
+        QString requestedLevel;
     };
 
     struct Asset
     {
         QUrl url;
         std::shared_ptr<QTemporaryFile> file;
-        QByteArray md5;
-        int requestedBitrate = 0;
-        bool preview = false;
+        Source source;
         std::shared_ptr<AudioStream> stream;
     };
 
-    using SourceReady = std::function<void(Source, QString)>;
-    using Resolve = std::function<void(const QString &, int, SourceReady)>;
+    using SourceReady = std::function<void(Source, QString, bool retryable)>;
+    using Resolve = std::function<void(const QString &, const QString &, SourceReady)>;
     using Completion = std::function<void(Asset, QString)>;
 
     explicit AudioCache(Resolve resolve);
     ~AudioCache() override;
 
-    void prepare(const QString &id, int bitrate, bool progressive, Completion completion);
-    void prefetch(const QString &id, int bitrate);
+    void prepare(const QString &id, const QString &level, bool progressive, Completion completion);
+    void prefetch(const QString &id, const QString &level);
     void clearPending();
     void releaseStream();
     bool preparing() const { return bool(m_current); }

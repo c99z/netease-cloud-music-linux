@@ -35,16 +35,47 @@ Item {
                 onTriggered: if (typeof prefetcher !== "undefined") prefetcher.prefetchCollection(tile.modelData)
             }
             onHoveredChanged: hovered ? warm.restart() : warm.stop()
+            scale: tile.down ? 0.96 : 1.0
+            Behavior on scale { NumberAnimation { duration: Theme.durPress; easing.type: Easing.OutCubic } }
+            transform: Translate {
+                y: tile.hovered && !tile.down ? -4 : 0
+                Behavior on y {
+                    NumberAnimation {
+                        duration: Theme.durMove
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.curveOut
+                    }
+                }
+            }
             background: Rectangle {
                 radius: 10
                 color: "transparent"
                 border.width: tile.visualFocus ? 2 : 0
                 border.color: Theme.accent
             }
-            contentItem: Cover {
-                edge: 10
-                source: tile.modelData.tile || tile.modelData.art || ""
-                opacity: tile.hovered ? .88 : 1
+            contentItem: Item {
+                clip: tileCover.scale > 1
+                Cover {
+                    id: tileCover
+                    anchors.fill: parent
+                    edge: 10
+                    source: tile.modelData.tile || tile.modelData.art || ""
+                    scale: tile.hovered ? 1.05 : 1.0
+                    Behavior on scale {
+                        NumberAnimation {
+                            duration: Theme.durEnter
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.curveOut
+                        }
+                    }
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 10
+                    color: "#22000000"
+                    opacity: tile.hovered ? 1.0 : 0.0
+                    Behavior on opacity { NumberAnimation { duration: Theme.durHover } }
+                }
             }
         }
     }

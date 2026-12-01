@@ -20,6 +20,15 @@ AbstractButton {
     Accessible.name: text
     HoverHandler { cursorShape: Qt.PointingHandCursor }
 
+    // Tactile press detent + subtle lift on featured play button.
+    scale: control.down ? 0.92 : (control.featured && control.hovered ? 1.06 : 1.0)
+    Behavior on scale {
+        NumberAnimation {
+            duration: Theme.durPress
+            easing.type: Easing.OutCubic
+        }
+    }
+
     background: Rectangle {
         radius: control.featured ? width / 2 : 8
         color: {
@@ -28,10 +37,11 @@ AbstractButton {
             return Theme.interactive("transparent", control.hovered || control.visualFocus,
                                      control.down, control.onDark)
         }
-        Behavior on color { ColorAnimation { duration: 90 } }
+        Behavior on color { ColorAnimation { duration: Theme.durHover; easing.type: Easing.OutCubic } }
         border.width: control.visualFocus ? 1 : 0
         border.color: Theme.accent
         opacity: control.enabled ? 1 : 0.45
+        Behavior on opacity { NumberAnimation { duration: Theme.durHover } }
     }
     contentItem: Item {
         Label {
@@ -39,6 +49,7 @@ AbstractButton {
             visible: control.glyph.length > 0
             text: control.glyph
             color: control.featured ? Theme.ink : control.selected ? Theme.accent : control.tint
+            Behavior on color { ColorAnimation { duration: Theme.durHover } }
             opacity: control.enabled ? 1 : 0.35
             font.pixelSize: control.iconSize - 3
             font.weight: Font.DemiBold

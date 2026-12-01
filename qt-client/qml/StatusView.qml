@@ -32,6 +32,8 @@ ColumnLayout {
             width: 32
             height: 32
             visible: !root.busy
+            opacity: root.visible && !root.busy ? 0.9 : 0.0
+            Behavior on opacity { NumberAnimation { duration: Theme.durEnter; easing.type: Easing.OutCubic } }
         }
     }
     Label {

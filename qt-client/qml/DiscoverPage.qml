@@ -59,16 +59,58 @@ Flickable {
                 property int index: 0
                 readonly property var item: page.library.banners.length
                     ? page.library.banners[index % page.library.banners.length] : ({})
+                property url prevArt: ""
+                property url currArt: ""
+                property real crossfade: 1.0
+                onItemChanged: {
+                    const nextArt = item.art || ""
+                    if (nextArt !== currArt) {
+                        prevArt = currArt
+                        currArt = nextArt
+                        if (prevArt.toString().length > 0) {
+                            bannerFade.restart()
+                        } else {
+                            crossfade = 1.0
+                        }
+                    }
+                }
+                NumberAnimation {
+                    id: bannerFade
+                    target: carousel
+                    property: "crossfade"
+                    from: 0.0
+                    to: 1.0
+                    duration: Theme.durSlow
+                    easing.type: Easing.OutCubic
+                }
                 Timer {
                     interval: 5000
                     repeat: true
                     running: page.visible && page.library.banners.length > 1 && !bannerHover.hovered
                     onTriggered: carousel.index = (carousel.index + 1) % page.library.banners.length
                 }
-                Cover {
+                Item {
                     anchors.fill: parent
-                    edge: 12
-                    source: carousel.item.art || ""
+                    scale: bannerHover.hovered ? 1.022 : 1.0
+                    Behavior on scale {
+                        NumberAnimation {
+                            duration: Theme.durEnter
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.curveOut
+                        }
+                    }
+                    Cover {
+                        anchors.fill: parent
+                        edge: 12
+                        source: carousel.prevArt
+                        visible: carousel.prevArt.toString().length > 0 && carousel.crossfade < 0.99
+                    }
+                    Cover {
+                        anchors.fill: parent
+                        edge: 12
+                        source: carousel.currArt
+                        opacity: carousel.crossfade
+                    }
                 }
                 HoverHandler { id: bannerHover; cursorShape: carousel.item.id ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler {
@@ -79,6 +121,51 @@ Flickable {
                         else if (item.id)
                             page.choosePlaylist({ id: item.id, kind: item.kind, title: "", art: "" }, false)
                     }
+                }
+                // Subtle left/right manual arrows on hover when multiple banners exist
+                IconButton {
+                    id: bannerPrevBtn
+                    anchors.left: parent.left
+                    anchors.leftMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 30
+                    height: 30
+                    iconSize: 14
+                    symbol: "left"
+                    tint: "white"
+                    onDark: true
+                    text: "上一张"
+                    visible: page.library.banners.length > 1 && opacity > 0.01
+                    opacity: bannerHover.hovered || hovered ? 0.92 : 0.0
+                    Behavior on opacity { NumberAnimation { duration: Theme.durHover } }
+                    background: Rectangle {
+                        radius: 15
+                        color: bannerPrevBtn.down ? "#88000000" : bannerPrevBtn.hovered ? "#66000000" : "#44000000"
+                        Behavior on color { ColorAnimation { duration: Theme.durHover } }
+                    }
+                    onClicked: carousel.index = (carousel.index - 1 + page.library.banners.length) % page.library.banners.length
+                }
+                IconButton {
+                    id: bannerNextBtn
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 30
+                    height: 30
+                    iconSize: 14
+                    symbol: "chevron"
+                    tint: "white"
+                    onDark: true
+                    text: "下一张"
+                    visible: page.library.banners.length > 1 && opacity > 0.01
+                    opacity: bannerHover.hovered || hovered ? 0.92 : 0.0
+                    Behavior on opacity { NumberAnimation { duration: Theme.durHover } }
+                    background: Rectangle {
+                        radius: 15
+                        color: bannerNextBtn.down ? "#88000000" : bannerNextBtn.hovered ? "#66000000" : "#44000000"
+                        Behavior on color { ColorAnimation { duration: Theme.durHover } }
+                    }
+                    onClicked: carousel.index = (carousel.index + 1) % page.library.banners.length
                 }
                 Label {
                     anchors.right: parent.right
@@ -101,13 +188,23 @@ Flickable {
                     Repeater {
                         model: page.library.banners.length
                         delegate: Rectangle {
+                            id: bannerDot
                             required property int index
-                            width: 6
+                            readonly property bool activeDot: index === carousel.index
+                            width: activeDot ? 18 : 6
                             height: 6
                             radius: 3
-                            color: index === carousel.index || dotHover.hovered ? "white" : "#80ffffff"
+                            color: activeDot || dotHover.hovered ? "white" : "#80ffffff"
+                            Behavior on width {
+                                NumberAnimation {
+                                    duration: Theme.durMove
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: Theme.curveOut
+                                }
+                            }
+                            Behavior on color { ColorAnimation { duration: Theme.durHover } }
                             HoverHandler { id: dotHover; margin: 4; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { margin: 4; onTapped: carousel.index = parent.index }
+                            TapHandler { margin: 4; onTapped: carousel.index = bannerDot.index }
                         }
                     }
                 }
@@ -160,6 +257,18 @@ Flickable {
                                 focusPolicy: Qt.TabFocus
                                 Accessible.name: modelData.title
                                 onClicked: page.choosePlaylist(modelData, false)
+                                scale: recent.down ? 0.96 : 1.0
+                                Behavior on scale { NumberAnimation { duration: Theme.durPress; easing.type: Easing.OutCubic } }
+                                transform: Translate {
+                                    y: recent.hovered && !recent.down ? -3 : 0
+                                    Behavior on y {
+                                        NumberAnimation {
+                                            duration: Theme.durMove
+                                            easing.type: Easing.BezierSpline
+                                            easing.bezierCurve: Theme.curveOut
+                                        }
+                                    }
+                                }
                                 background: Item {}
                                 contentItem: Item {
                                     Cover {
@@ -201,12 +310,23 @@ Flickable {
                                         background: Rectangle { radius: 3; color: "#66000000" }
                                     }
                                     Rectangle {
+                                        id: recentPlayBadge
                                         anchors.centerIn: parent
                                         width: 32
                                         height: 32
                                         radius: 16
                                         color: "#f2ffffff"
-                                        visible: recent.hovered
+                                        opacity: recent.hovered ? 1.0 : 0.0
+                                        scale: recentPlayHover.hovered ? 1.1 : recent.hovered ? 1.0 : 0.82
+                                        visible: opacity > 0.01
+                                        Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+                                        Behavior on scale {
+                                            NumberAnimation {
+                                                duration: 210
+                                                easing.type: Easing.BezierSpline
+                                                easing.bezierCurve: Theme.curveOut
+                                            }
+                                        }
                                         Symbol {
                                             anchors.centerIn: parent
                                             anchors.horizontalCenterOffset: 1
@@ -215,7 +335,7 @@ Flickable {
                                             name: "play"
                                             tint: Theme.accent
                                         }
-                                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                        HoverHandler { id: recentPlayHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: page.choosePlaylist(recent.modelData, true) }
                                     }
                                 }

@@ -48,44 +48,65 @@ ColumnLayout {
         current: page.library.searchType
         onChosen: (key) => page.library.search(page.library.searchTerm, key)
     }
-    StatusView {
-        Layout.fillWidth: true
-        Layout.topMargin: 38
-        symbol: "search"
-        visible: page.library.searchBusy || page.count === 0
-        busy: page.library.searchBusy
-        title: busy ? "正在搜索…" : page.library.searchError.length ? "搜索暂不可用"
-              : page.library.searchTerm.length ? "没有找到相关结果" : "输入关键词开始搜索"
-        detail: page.library.searchError
-        actionText: page.library.searchError.length ? "重试" : ""
-        onAction: page.library.search(page.library.searchTerm, page.library.searchType)
-    }
-    TrackList {
-        objectName: "searchResults"
+    Item {
+        id: searchBody
         Layout.fillWidth: true
         Layout.fillHeight: true
-        visible: page.songs && tracks.length > 0
-        library: page.library
-        tracks: page.library.searchResults
-        currentId: page.library.currentTrack.id || ""
-        playing: page.library.media.playbackState === MediaPlayer.PlayingState
-        onActivated: (index) => page.library.playCollection(tracks, index)
-        onLoginRequested: page.loginRequested()
-        onArtistChosen: (data) => page.collectionChosen(data)
-        onAlbumChosen: (data) => page.collectionChosen(data)
+        property real shiftY: 0
+        transform: Translate { y: searchBody.shiftY }
+        ParallelAnimation {
+            id: tabEnter
+            NumberAnimation { target: searchBody; property: "opacity"; from: 0.0; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
+            NumberAnimation { target: searchBody; property: "shiftY"; from: 8; to: 0; duration: 220; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.curveOut }
+        }
+        Connections {
+            target: page.library
+            function onSearchTypeChanged() { tabEnter.restart() }
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 8
+            StatusView {
+                Layout.fillWidth: true
+                Layout.topMargin: 38
+                symbol: "search"
+                visible: page.library.searchBusy || page.count === 0
+                busy: page.library.searchBusy
+                title: busy ? "正在搜索…" : page.library.searchError.length ? "搜索暂不可用"
+                      : page.library.searchTerm.length ? "没有找到相关结果" : "输入关键词开始搜索"
+                detail: page.library.searchError
+                actionText: page.library.searchError.length ? "重试" : ""
+                onAction: page.library.search(page.library.searchTerm, page.library.searchType)
+            }
+            TrackList {
+                objectName: "searchResults"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: page.songs && tracks.length > 0
+                library: page.library
+                tracks: page.library.searchResults
+                currentId: page.library.currentTrack.id || ""
+                playing: page.library.media.playbackState === MediaPlayer.PlayingState
+                onActivated: (index) => page.library.playCollection(tracks, index)
+                onLoginRequested: page.loginRequested()
+                onArtistChosen: (data) => page.collectionChosen(data)
+                onAlbumChosen: (data) => page.collectionChosen(data)
+            }
+            CollectionGrid {
+                id: cards
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.rightMargin: 14
+                visible: !page.songs && page.library.searchItems.length > 0
+                lazy: true
+                singleRow: false
+                look: page.library.searchType === "100" ? "round" : page.library.searchType === "1000" ? "poster" : "plain"
+                entries: page.songs ? [] : page.library.searchItems
+                onChosen: (data) => page.collectionChosen(data)
+                onPlayed: (data) => page.collectionChosen(data)
+            }
+            Item { Layout.fillHeight: true; visible: page.count === 0 }
+        }
     }
-    CollectionGrid {
-        id: cards
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        Layout.rightMargin: 14
-        visible: !page.songs && page.library.searchItems.length > 0
-        lazy: true
-        singleRow: false
-        look: page.library.searchType === "100" ? "round" : page.library.searchType === "1000" ? "poster" : "plain"
-        entries: page.songs ? [] : page.library.searchItems
-        onChosen: (data) => page.collectionChosen(data)
-        onPlayed: (data) => page.collectionChosen(data)
-    }
-    Item { Layout.fillHeight: true; visible: page.count === 0 }
 }

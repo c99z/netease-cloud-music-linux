@@ -25,6 +25,7 @@ RowLayout {
                 text: root.text
                 textFormat: Text.PlainText
                 color: link.hovered && root.linked ? Theme.accent : Theme.text
+                Behavior on color { ColorAnimation { duration: Theme.durHover } }
                 font.pixelSize: 18
                 font.weight: Font.Medium
             }
@@ -34,6 +35,15 @@ RowLayout {
                 visible: root.linked
                 name: "chevron"
                 tint: link.hovered ? Theme.accent : Theme.text
+                transform: Translate {
+                    x: link.hovered && root.linked ? 3 : 0
+                    Behavior on x {
+                        NumberAnimation {
+                            duration: Theme.durHover
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                }
             }
         }
         background: Item {}

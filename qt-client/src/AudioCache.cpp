@@ -14,7 +14,6 @@
 
 namespace {
 constexpr qint64 cacheLimit = 128 * 1024 * 1024;
-constexpr int backupBitrate = 128000;
 constexpr int maximumRetries = 2;
 constexpr qint64 minInitialBuffer = 64 * 1024;
 constexpr qint64 maxInitialBuffer = 256 * 1024;
@@ -35,11 +34,11 @@ bool usable(const QUrl &url)
 
 struct AudioCache::Transfer
 {
-    Transfer(QString trackId, int bitrate) : id(std::move(trackId)), requestedBitrate(bitrate) {}
+    Transfer(QString trackId, QString level) : id(std::move(trackId)), requestedLevel(std::move(level)) {}
 
     QString id;
-    int requestedBitrate;
-    int bitrate = 0;
+    QString requestedLevel;
+    QString resolvingLevel;
     int attempts = 0;
     Source source;
     Asset ready;
@@ -114,10 +113,10 @@ void AudioCache::releaseStream()
     cancel(m_feeding);
 }
 
-void AudioCache::prepare(const QString &id, int bitrate, bool progressive, Completion completion)
+void AudioCache::prepare(const QString &id, const QString &level, bool progressive, Completion completion)
 {
     cancel(m_current);
-    if (m_next && m_next->id == id && m_next->requestedBitrate == bitrate) {
+    if (m_next && m_next->id == id && m_next->requestedLevel == level) {
         m_current = std::exchange(m_next, {});
         auto job = m_current;
         job->progressive = progressive;
@@ -130,38 +129,44 @@ void AudioCache::prepare(const QString &id, int bitrate, bool progressive, Compl
     }
 
     cancel(m_next);
-    auto job = std::make_shared<Transfer>(id, bitrate);
+    auto job = std::make_shared<Transfer>(id, level);
     job->completion = std::move(completion);
     job->progressive = progressive;
     m_current = job;
     resolve(job);
 }
 
-void AudioCache::prefetch(const QString &id, int bitrate)
+void AudioCache::prefetch(const QString &id, const QString &level)
 {
-    if (m_current || m_feeding || id.isEmpty() || (m_next && m_next->id == id && m_next->requestedBitrate == bitrate))
+    if (m_current || m_feeding || id.isEmpty() || (m_next && m_next->id == id && m_next->requestedLevel == level))
         return;
     cancel(m_next);
-    m_next = std::make_shared<Transfer>(id, bitrate);
+    m_next = std::make_shared<Transfer>(id, level);
     resolve(m_next);
 }
 
 void AudioCache::resolve(const Job &job)
 {
-    job->bitrate = !job->stream && job->attempts >= maximumRetries
-        ? qMin(job->requestedBitrate, backupBitrate) : job->requestedBitrate;
+    if (!job->stream)
+        job->resolvingLevel = job->attempts >= maximumRetries ? QStringLiteral("standard") : job->requestedLevel;
     const QPointer<AudioCache> cache(this);
     const int generation = job->generation;
-    m_resolver(job->id, job->bitrate, [cache, job, generation](Source source, const QString &error) {
+    m_resolver(job->id, job->resolvingLevel, [cache, job, generation](Source source, const QString &error, bool retryable) {
         if (!cache || !cache->owns(job) || generation != job->generation)
             return;
-        if (!error.isEmpty()) {
+        if (!error.isEmpty() && !retryable) {
+            cache->finish(job, {}, error);
+        } else if (!error.isEmpty()) {
             cache->retry(job, error, true);
         } else if (!usable(source.url)) {
-            if (job->stream)
+            if (job->stream) {
                 cache->retry(job, tr("音频续传地址暂不可用。"), true);
-            else
+            } else if (job->resolvingLevel != "standard") {
+                job->attempts = maximumRetries;
+                cache->resolve(job);
+            } else {
                 cache->finish(job, {});
+            }
         } else {
             cache->download(job, std::move(source));
         }
@@ -182,7 +187,7 @@ void AudioCache::download(const Job &job, Source source, qint64 offset)
         return;
     }
     if (source.size > cacheLimit) {
-        finish(job, {source.url, {}, {}, job->bitrate, source.preview});
+        finish(job, {source.url, {}, source});
         return;
     }
 
@@ -191,7 +196,7 @@ void AudioCache::download(const Job &job, Source source, qint64 offset)
         job->file = std::make_shared<QTemporaryFile>(pattern);
         job->checksum.reset();
         if (!job->file->open()) {
-            finish(job, {source.url, {}, {}, job->bitrate, source.preview});
+            finish(job, {source.url, {}, source});
             return;
         }
     }
@@ -199,7 +204,7 @@ void AudioCache::download(const Job &job, Source source, qint64 offset)
     job->offset = sameBytes ? destination : 0;
     job->position = job->offset;
     if (!job->file->seek(job->position)) {
-        finish(job, {job->source.url, {}, {}, job->bitrate, job->source.preview});
+        finish(job, {job->source.url, {}, job->source});
         return;
     }
     job->replaySkip = 0;
@@ -374,7 +379,7 @@ void AudioCache::publishAudio(const Job &job)
     if (!job->file || !job->acceptedHeaders || job->stream)
         return;
     const auto size = job->position;
-    const auto initialBuffer = qBound(minInitialBuffer, qint64(job->bitrate) / 2, maxInitialBuffer);
+    const auto initialBuffer = qBound(minInitialBuffer, qint64(job->source.bitrate) / 2, maxInitialBuffer);
     if (job != m_current || !job->progressive || job->source.md5.isEmpty()
         || !canStreamFromFront(job->source.extension) || size < initialBuffer || size >= job->source.size)
         return;
@@ -400,7 +405,7 @@ void AudioCache::publishAudio(const Job &job)
     m_feeding = job;
     m_current.reset();
     if (completion)
-        completion({url, job->file, job->source.md5, job->bitrate, job->source.preview, job->stream}, {});
+        completion({url, job->file, job->source, job->stream}, {});
 }
 
 void AudioCache::downloadFinished(const Job &job, QNetworkReply *reply)
@@ -415,7 +420,7 @@ void AudioCache::downloadFinished(const Job &job, QNetworkReply *reply)
     reply->deleteLater();
 
     if (job->cannotCache) {
-        finish(job, {job->source.url, {}, {}, job->bitrate, job->source.preview});
+        finish(job, {job->source.url, {}, job->source});
         return;
     }
     const auto size = job->position;
@@ -443,12 +448,12 @@ void AudioCache::downloadFinished(const Job &job, QNetworkReply *reply)
         return;
     }
     if (!job->file->flush()) {
-        finish(job, {job->source.url, {}, {}, job->bitrate, job->source.preview});
+        finish(job, {job->source.url, {}, job->source});
         return;
     }
     const auto url = QUrl::fromLocalFile(job->file->fileName());
     job->file->close();
-    finish(job, {url, std::move(job->file), job->source.md5, job->bitrate, job->source.preview});
+    finish(job, {url, std::move(job->file), job->source});
 }
 
 void AudioCache::retry(const Job &job, const QString &error, bool resumable)

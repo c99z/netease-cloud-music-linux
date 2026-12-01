@@ -15,6 +15,7 @@ ApplicationWindow {
     flags: Qt.Window | Qt.FramelessWindowHint
     title: Qt.application.displayName
     color: Theme.window
+    Behavior on color { ColorAnimation { duration: Theme.durMove; easing.type: Easing.OutCubic } }
     font.family: Theme.font
     palette.window: Theme.window
     palette.base: Theme.field
@@ -218,6 +219,18 @@ ApplicationWindow {
         width: 420
         modal: true
         standardButtons: Dialog.Close
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: Theme.durMove; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.94; to: 1.0; duration: Theme.durMove; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.curveOut }
+            }
+        }
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 150; easing.type: Easing.OutCubic }
+            }
+        }
         contentItem: ScrollView {
             implicitHeight: Math.min(postText.implicitHeight + 16, 320)
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -248,6 +261,18 @@ ApplicationWindow {
         modal: true
         width: 360
         padding: 20
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: Theme.durMove; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.94; to: 1.0; duration: Theme.durMove; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.curveOut }
+            }
+        }
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 150; easing.type: Easing.OutCubic }
+            }
+        }
         onOpened: {
             playlistName.text = ""
             playlistName.forceActiveFocus()
@@ -360,11 +385,15 @@ ApplicationWindow {
                     focusPolicy: Qt.TabFocus
                     Accessible.name: "返回"
                     onClicked: window.goBack()
+                    scale: backButton.down ? 0.93 : 1.0
+                    Behavior on scale { NumberAnimation { duration: Theme.durPress; easing.type: Easing.OutCubic } }
                     background: Rectangle {
                         radius: 8
                         color: Theme.interactive("transparent", backButton.hovered, backButton.down)
+                        Behavior on color { ColorAnimation { duration: Theme.durHover } }
                         border.color: Theme.line
                         opacity: backButton.enabled ? 1 : .55
+                        Behavior on opacity { NumberAnimation { duration: Theme.durHover } }
                     }
                     contentItem: Item {
                         Symbol {
@@ -373,6 +402,10 @@ ApplicationWindow {
                             height: 15
                             name: "left"
                             tint: backButton.enabled ? Theme.secondary : Theme.muted
+                            transform: Translate {
+                                x: backButton.hovered && backButton.enabled ? -1.5 : 0
+                                Behavior on x { NumberAnimation { duration: Theme.durHover; easing.type: Easing.OutCubic } }
+                            }
                         }
                     }
                 }
@@ -380,7 +413,14 @@ ApplicationWindow {
                 TextField {
                     id: searchInput
                     objectName: "searchInput"
-                    Layout.preferredWidth: 260
+                    Layout.preferredWidth: searchInput.activeFocus || searchInput.text.length > 0 ? 310 : 260
+                    Behavior on Layout.preferredWidth {
+                        NumberAnimation {
+                            duration: Theme.durMove
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.curveOut
+                        }
+                    }
                     Layout.preferredHeight: 36
                     leftPadding: 34
                     rightPadding: text.length ? 30 : 12
@@ -423,6 +463,7 @@ ApplicationWindow {
                             GradientStop { position: 1; color: Theme.dark ? "#2c2430" : "#f6e9f0" }
                         }
                         border.color: searchInput.activeFocus ? Qt.alpha(Theme.accent, .6) : "transparent"
+                        Behavior on border.color { ColorAnimation { duration: Theme.durHover } }
                     }
                     Symbol {
                         anchors.left: parent.left
@@ -459,7 +500,20 @@ ApplicationWindow {
                         y: searchInput.height + 6
                         width: 300
                         padding: 8
+                        transformOrigin: Popup.TopLeft
                         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                        enter: Transition {
+                            ParallelAnimation {
+                                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 170; easing.type: Easing.OutCubic }
+                                NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 180; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.curveOut }
+                            }
+                        }
+                        exit: Transition {
+                            ParallelAnimation {
+                                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 120; easing.type: Easing.OutCubic }
+                                NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 120; easing.type: Easing.OutCubic }
+                            }
+                        }
                         background: Rectangle {
                             radius: 10
                             color: Theme.panel
@@ -551,6 +605,7 @@ ApplicationWindow {
                     background: Rectangle {
                         radius: 17
                         color: Theme.interactive("transparent", accountButton.hovered, accountButton.down)
+                        Behavior on color { ColorAnimation { duration: Theme.durHover } }
                     }
                     contentItem: RowLayout {
                         spacing: 7
@@ -574,6 +629,8 @@ ApplicationWindow {
                             Layout.rightMargin: 4
                             name: "down"
                             tint: Theme.muted
+                            rotation: accountMenu.opened ? 180 : 0
+                            Behavior on rotation { NumberAnimation { duration: Theme.durMove; easing.type: Easing.OutCubic } }
                         }
                     }
                     Popup {
@@ -582,6 +639,19 @@ ApplicationWindow {
                         x: parent.width - width
                         width: 220
                         padding: 8
+                        transformOrigin: Popup.TopRight
+                        enter: Transition {
+                            ParallelAnimation {
+                                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 170; easing.type: Easing.OutCubic }
+                                NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: 180; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.curveOut }
+                            }
+                        }
+                        exit: Transition {
+                            ParallelAnimation {
+                                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 120; easing.type: Easing.OutCubic }
+                                NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 120; easing.type: Easing.OutCubic }
+                            }
+                        }
                         background: Rectangle {
                             radius: 10
                             color: Theme.panel
@@ -682,13 +752,42 @@ ApplicationWindow {
                 }
             }
 
-            StackLayout {
-                id: pages
+            Item {
+                id: pagesHost
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: window.page
-                Layout.leftMargin: currentIndex === window.discovery ? 0 : 40
-                Layout.rightMargin: currentIndex === window.discovery ? 0 : 26
+                Layout.leftMargin: pages.currentIndex === window.discovery ? 0 : 40
+                Layout.rightMargin: pages.currentIndex === window.discovery ? 0 : 26
+                clip: true
+
+                StackLayout {
+                    id: pages
+                    anchors.fill: parent
+                    currentIndex: window.page
+
+                    property real enterShift: 0
+                    transform: Translate { y: pages.enterShift }
+                    ParallelAnimation {
+                        id: pageEnter
+                        NumberAnimation {
+                            target: pages
+                            property: "opacity"
+                            from: 0.0
+                            to: 1.0
+                            duration: 210
+                            easing.type: Easing.OutCubic
+                        }
+                        NumberAnimation {
+                            target: pages
+                            property: "enterShift"
+                            from: 10
+                            to: 0
+                            duration: 240
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.curveOut
+                        }
+                    }
+                    onCurrentIndexChanged: pageEnter.restart()
 
                 DiscoverPage {
                     library: window.library
@@ -770,6 +869,7 @@ ApplicationWindow {
                         postDialog.open()
                     }
                 }
+                }
             }
         }
     }
@@ -779,13 +879,29 @@ ApplicationWindow {
         x: 0
         width: parent.width
         height: parent.height
-        y: window.nowPlayingVisible ? 0 : parent.height
-        visible: y < parent.height
-        Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+        // The slide runs on the render thread (YAnimator), so it stays at the display's frame
+        // rate while the GUI thread builds lyrics for the page. Animators only write `y` back
+        // when they finish, so visibility follows the open state and the running slide.
+        y: parent.height
+        visible: window.nowPlayingVisible || slide.running
         library: window.library
+        externalChromeHovered: playerBarHover.hovered
         onCloseRequested: window.nowPlayingVisible = false
         onCollectionChosen: (data) => window.showPlaylist(data, false)
         onLoginRequested: login.open()
+    }
+    YAnimator {
+        id: slide
+        target: nowPlaying
+        duration: 300
+        easing.type: Easing.OutCubic
+    }
+    onNowPlayingVisibleChanged: {
+        const from = slide.running ? nowPlaying.y : (nowPlayingVisible ? nowPlaying.height : 0)
+        slide.stop()
+        slide.from = from
+        slide.to = nowPlayingVisible ? 0 : nowPlaying.height
+        slide.start()
     }
 
     PlayerBar {
@@ -793,6 +909,15 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
+        anchors.bottomMargin: (window.nowPlayingVisible && nowPlaying.immersiveChromeHidden) ? -22 : 0
+        opacity: (window.nowPlayingVisible && nowPlaying.immersiveChromeHidden) ? 0.0 : 1.0
+        enabled: opacity > 0.05
+        Behavior on opacity { NumberAnimation { duration: 360; easing.type: Easing.InOutCubic } }
+        Behavior on anchors.bottomMargin { NumberAnimation { duration: 360; easing.type: Easing.InOutCubic } }
+        HoverHandler {
+            id: playerBarHover
+            onPointChanged: if (window.nowPlayingVisible && nowPlaying.isKinetic) nowPlaying.wakeChrome()
+        }
         library: window.library
         stage: window.nowPlayingVisible
         queueVisible: !window.nowPlayingVisible && window.page === window.queue
@@ -827,34 +952,64 @@ ApplicationWindow {
         id: desktopLyrics
         library: window.library
         onLockedByUser: {
-            window.toastText = "桌面歌词已锁定，点击播放栏的「词」解锁"
+            window.toastText = "桌面歌词已锁定。鼠标在歌词上停留片刻可解锁，也可点播放栏的「词」"
             toastTimer.restart()
         }
     }
 
     Label {
+        id: toastPill
+        readonly property bool showing: window.toastText.length > 0
+        property string displayText: ""
+        Connections {
+            target: window
+            function onToastTextChanged() {
+                if (window.toastText.length > 0)
+                    toastPill.displayText = window.toastText
+            }
+        }
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.verticalCenter: parent.verticalCenter
-        visible: window.toastText.length > 0
-        text: window.toastText
+        anchors.bottom: playerBar.top
+        anchors.bottomMargin: showing ? 22 : 12
+        opacity: showing ? 1.0 : 0.0
+        scale: showing ? 1.0 : 0.94
+        visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: 190; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.curveOut } }
+        Behavior on anchors.bottomMargin { NumberAnimation { duration: 220; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.curveOut } }
+        text: displayText
         color: "white"
         font.pixelSize: 13
         leftPadding: 18
         rightPadding: 18
         topPadding: 10
         bottomPadding: 10
-        background: Rectangle { radius: 20; color: "#e6202028" }
+        background: Rectangle {
+            radius: 20
+            color: "#e6202028"
+            border.color: "#22ffffff"
+            border.width: 1
+        }
     }
 
     Rectangle {
+        id: errorBanner
+        readonly property bool showing: window.library.playbackError.length > 0 && !window.nowPlayingVisible
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: playerBar.top
-        height: 34
-        visible: window.library.playbackError.length > 0 && !window.nowPlayingVisible
+        height: showing ? 34 : 0
+        opacity: showing ? 1 : 0
+        visible: height > 0.5
+        clip: true
         color: Theme.accentSurface
+        Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: 160 } }
         RowLayout {
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            height: 34
             anchors.leftMargin: 238
             anchors.rightMargin: 22
             Label {

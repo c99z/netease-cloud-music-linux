@@ -11,6 +11,18 @@ Dialog {
     width: 350
     padding: 19
     closePolicy: Popup.CloseOnEscape
+    enter: Transition {
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: Theme.durMove; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "scale"; from: 0.94; to: 1.0; duration: Theme.durMove; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.curveOut }
+        }
+    }
+    exit: Transition {
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 150; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 150; easing.type: Easing.OutCubic }
+        }
+    }
     background: Rectangle {
         radius: 14
         color: Theme.panel
@@ -116,12 +128,16 @@ Dialog {
                 }
             }
             palette.buttonText: Theme.text
+            scale: refreshButton.down ? 0.96 : 1.0
+            Behavior on scale { NumberAnimation { duration: Theme.durPress; easing.type: Easing.OutCubic } }
             background: Rectangle {
                 implicitWidth: 96
                 implicitHeight: 34
                 radius: 8
                 color: Theme.interactive(Theme.raised, refreshButton.hovered, refreshButton.down)
+                Behavior on color { ColorAnimation { duration: Theme.durHover } }
                 border.color: refreshButton.activeFocus ? Theme.accent : Theme.line
+                Behavior on border.color { ColorAnimation { duration: Theme.durHover } }
             }
         }
     }

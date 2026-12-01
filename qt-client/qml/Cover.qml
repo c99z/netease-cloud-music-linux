@@ -55,10 +55,19 @@ Item {
         layer.enabled: true
     }
     MultiEffect {
+        id: maskedImage
         anchors.fill: parent
         source: picture
         maskEnabled: true
         maskSource: shape
-        visible: picture.status === Image.Ready
+        readonly property bool ready: picture.status === Image.Ready
+        opacity: ready ? 1 : 0
+        visible: opacity > 0.005
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 210
+                easing.type: Easing.OutCubic
+            }
+        }
     }
 }

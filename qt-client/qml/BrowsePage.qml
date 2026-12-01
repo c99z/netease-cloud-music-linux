@@ -64,6 +64,16 @@ ColumnLayout {
     readonly property string heading: followingPage ? "关注" : titles[sectionKey] || ""
     spacing: 10
 
+    onSectionKeyChanged: sectionBodyAnim.restart()
+
+    ParallelAnimation {
+        id: sectionBodyAnim
+        NumberAnimation { target: overview; property: "opacity"; from: 0.0; to: 1.0; duration: 200; easing.type: Easing.OutCubic }
+        NumberAnimation { target: browseTrackList; property: "opacity"; from: 0.0; to: 1.0; duration: 200; easing.type: Easing.OutCubic }
+        NumberAnimation { target: galleryGrid; property: "opacity"; from: 0.0; to: 1.0; duration: 200; easing.type: Easing.OutCubic }
+        NumberAnimation { target: entries; property: "opacity"; from: 0.0; to: 1.0; duration: 200; easing.type: Easing.OutCubic }
+    }
+
     component ChipRow: Flow {
         id: chips
         property var options: []
@@ -142,7 +152,20 @@ ColumnLayout {
                 x: -160
                 width: 470
                 padding: 16
+                transformOrigin: Popup.Top
                 property int group: 0
+                enter: Transition {
+                    ParallelAnimation {
+                        NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 170; easing.type: Easing.OutCubic }
+                        NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 190; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.curveOut }
+                    }
+                }
+                exit: Transition {
+                    ParallelAnimation {
+                        NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 120; easing.type: Easing.OutCubic }
+                        NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 120; easing.type: Easing.OutCubic }
+                    }
+                }
                 background: Rectangle {
                     radius: 10
                     color: Theme.panel
@@ -287,6 +310,7 @@ ColumnLayout {
     }
 
     TrackList {
+        id: browseTrackList
         Layout.fillWidth: true
         Layout.fillHeight: true
         visible: tracks.length > 0
@@ -337,10 +361,14 @@ ColumnLayout {
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             focusPolicy: Qt.TabFocus
             Accessible.name: modelData.displayTitle || modelData.title || ""
+            scale: entry.down ? 0.988 : 1.0
+            Behavior on scale { NumberAnimation { duration: Theme.durPress; easing.type: Easing.OutCubic } }
             background: Rectangle {
                 radius: 10
                 color: entry.post || entry.hovered ? Theme.panel : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.durHover } }
                 border.color: entry.visualFocus ? Theme.accent : entry.hovered && !Theme.dark ? Theme.line : "transparent"
+                Behavior on border.color { ColorAnimation { duration: Theme.durHover } }
             }
             onClicked: {
                 if (modelData.kind === "person") {
@@ -398,7 +426,12 @@ ColumnLayout {
                     Layout.preferredHeight: 15
                     name: entry.modelData.kind === "track" ? "play" : "chevron"
                     tint: Theme.muted
-                    visible: entry.hovered
+                    opacity: entry.hovered ? 1.0 : 0.0
+                    Behavior on opacity { NumberAnimation { duration: Theme.durHover } }
+                    transform: Translate {
+                        x: entry.hovered ? 0 : -4
+                        Behavior on x { NumberAnimation { duration: Theme.durHover; easing.type: Easing.OutCubic } }
+                    }
                 }
             }
         }

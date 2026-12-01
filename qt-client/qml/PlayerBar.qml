@@ -22,25 +22,114 @@ Rectangle {
                                     && !library.playbackBusy && library.playbackError.length === 0
     readonly property bool hasTrack: library.queueIndex >= 0
     readonly property real duration: library.playbackDuration || library.currentTrack.duration || 0
-    readonly property color ink: stage ? "#ece6e2" : Theme.text
-    readonly property color soft: stage ? "#a89f9a" : Theme.secondary
+    readonly property color ink: stage ? "#f4ffffff" : Theme.text
+    readonly property color soft: stage ? "#b8ffffff" : Theme.secondary
     readonly property bool liked: library.likesRevision >= 0 && library.currentLiked
     readonly property var modeIcons: ["loop", "loopOne", "shuffle", "sequence"]
     readonly property var modeNames: ["列表循环", "单曲循环", "随机播放", "顺序播放"]
+    readonly property var qualityNames: ({
+        standard: "标准", higher: "较高", exhigh: "极高", lossless: "无损", hires: "Hi-Res",
+        jyeffect: "高清臻音", sky: "沉浸环绕声", dolby: "杜比全景声", vivid: "臻音全景声", jymaster: "超清母带"
+    })
+    readonly property string currentQualityName: qualityNames[library.currentQuality] || library.currentQuality
+    readonly property int liveBitrate: library.liveBitrate
+    readonly property int trackBitrate: library.audioTrackInfo.bitrate || 0
+    // Measured from the frames being played; the track's metadata or the server's figure stand in.
+    readonly property int displayedBitrate: liveBitrate || trackBitrate || library.currentBitrate
+    readonly property string bitrateText: displayedBitrate > 0 ? Math.round(displayedBitrate / 1000) + " kbps" : ""
+    readonly property string bitrateSource: liveBitrate ? "实时 " : trackBitrate ? "音轨 " : "标称 "
+    readonly property string currentQualityDetail: [currentQualityName, library.audioTrackInfo.codec,
+        bitrateText ? bitrateSource + bitrateText : ""].filter(Boolean).join(" · ")
 
-    color: stage ? "#2a2321" : Theme.bar
+    color: stage ? "#7a0c0d16" : Theme.bar
+    Behavior on color { ColorAnimation { duration: Theme.durMove; easing.type: Easing.OutCubic } }
     implicitHeight: 80
     Rectangle {
         width: parent.width
         height: 1
-        color: bar.stage ? "#3a312e" : Theme.line
+        color: bar.stage ? "#22ffffff" : Theme.line
+        Behavior on color { ColorAnimation { duration: Theme.durMove } }
     }
-    Rectangle {
-        visible: bar.stage && bar.duration > 0
-        width: parent.width * Math.min(1, bar.library.playbackPosition / Math.max(1, bar.duration))
-        height: 2
-        color: Theme.accent
-        opacity: .75
+
+    // Full-width interactive seek bar along the top edge of the Now Playing stage bar.
+    Item {
+        id: stageSeekArea
+        visible: bar.stage
+        anchors.left: parent.left
+        anchors.right: parent.right
+        y: -7
+        height: 15
+        z: 5
+
+        readonly property bool canSeek: !bar.library.playbackBusy && bar.library.canSeekPlayback && bar.duration > 0
+        property bool dragging: false
+        property real dragFraction: 0
+        readonly property real shownFraction: dragging
+            ? dragFraction
+            : (bar.duration > 0 ? Math.max(0, Math.min(1, bar.library.playbackPosition / bar.duration)) : 0)
+
+        Rectangle {
+            id: stageRail
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            height: stageSeekMouse.containsMouse || stageSeekArea.dragging ? 5 : 2.5
+            color: "#22ffffff"
+            Behavior on height { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+
+            Repeater {
+                model: bar.library.bufferedRanges
+                delegate: Rectangle {
+                    required property var modelData
+                    x: stageRail.width * modelData.start
+                    width: stageRail.width * Math.max(0, modelData.end - modelData.start)
+                    height: stageRail.height
+                    color: "#33ffffff"
+                }
+            }
+            Rectangle {
+                width: stageRail.width * stageSeekArea.shownFraction
+                height: stageRail.height
+                color: Theme.accent
+            }
+        }
+        Rectangle {
+            visible: stageSeekArea.canSeek && (stageSeekMouse.containsMouse || stageSeekArea.dragging)
+            width: 11
+            height: 11
+            radius: 5.5
+            x: Math.max(0, Math.min(stageSeekArea.width - width, stageSeekArea.width * stageSeekArea.shownFraction - width / 2))
+            anchors.verticalCenter: parent.verticalCenter
+            color: "#ffffff"
+            border.color: Theme.accent
+            border.width: 2
+        }
+        MouseArea {
+            id: stageSeekMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: stageSeekArea.canSeek
+            cursorShape: stageSeekArea.canSeek ? Qt.PointingHandCursor : Qt.ArrowCursor
+            function fractionFor(mx) {
+                return Math.max(0, Math.min(1, mx / Math.max(1, width)))
+            }
+            onPressed: (mouse) => {
+                stageSeekArea.dragging = true
+                stageSeekArea.dragFraction = fractionFor(mouse.x)
+            }
+            onPositionChanged: (mouse) => {
+                if (stageSeekArea.dragging)
+                    stageSeekArea.dragFraction = fractionFor(mouse.x)
+            }
+            onReleased: (mouse) => {
+                if (!stageSeekArea.dragging)
+                    return
+                const frac = fractionFor(mouse.x)
+                stageSeekArea.dragging = false
+                bar.library.seekPlayback(frac * bar.duration)
+            }
+            onCanceled: stageSeekArea.dragging = false
+        }
     }
 
     component PlayerSlider: Slider {
@@ -57,8 +146,9 @@ Rectangle {
             x: slider.leftPadding
             y: slider.topPadding + (slider.availableHeight - height) / 2
             width: slider.availableWidth
-            height: slider.hovered || slider.pressed ? 4 : 3
-            radius: 2
+            height: slider.hovered || slider.pressed ? 5 : 3
+            Behavior on height { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+            radius: height / 2
             color: bar.stage ? "#4a403c" : Theme.line
             Rectangle {
                 visible: !slider.segmented
@@ -89,15 +179,20 @@ Rectangle {
             }
         }
         handle: Rectangle {
+            readonly property bool shown: slider.enabled && (slider.hovered || slider.pressed || slider.visualFocus)
             x: slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)
             y: slider.topPadding + (slider.availableHeight - height) / 2
-            width: 10
-            height: 10
-            radius: 5
+            width: 11
+            height: 11
+            radius: 5.5
             color: "white"
             border.color: Theme.accent
             border.width: 2
-            visible: slider.enabled && (slider.hovered || slider.pressed || slider.visualFocus)
+            opacity: shown ? 1.0 : 0.0
+            scale: slider.pressed ? 1.2 : shown ? 1.0 : 0.45
+            visible: opacity > 0.01
+            Behavior on opacity { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
         }
     }
 
@@ -161,6 +256,8 @@ Rectangle {
                 onClicked: bar.nowPlayingRequested()
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 visible: !bar.stage
+                scale: coverButton.down ? 0.94 : coverButton.hovered ? 1.04 : 1.0
+                Behavior on scale { NumberAnimation { duration: Theme.durHover; easing.type: Easing.OutCubic } }
                 background: Item {}
                 contentItem: Item {
                     Rectangle {
@@ -185,13 +282,66 @@ Rectangle {
                         anchors.fill: parent
                         radius: width / 2
                         color: "#66000000"
-                        visible: coverButton.hovered
+                        opacity: coverButton.hovered ? 1.0 : 0.0
+                        visible: opacity > 0.01
+                        Behavior on opacity { NumberAnimation { duration: Theme.durHover } }
                         Symbol {
                             anchors.centerIn: parent
                             width: 18
                             height: 18
                             name: "up"
                             tint: "white"
+                            transform: Translate {
+                                y: coverButton.hovered ? 0 : 4
+                                Behavior on y { NumberAnimation { duration: Theme.durHover; easing.type: Easing.OutCubic } }
+                            }
+                        }
+                    }
+                }
+            }
+            AbstractButton {
+                id: stageCoverButton
+                Layout.preferredWidth: 44
+                Layout.preferredHeight: 44
+                enabled: bar.hasTrack
+                hoverEnabled: true
+                visible: bar.stage && bar.hasTrack
+                Accessible.name: "收起播放页"
+                onClicked: bar.nowPlayingRequested()
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                scale: stageCoverButton.down ? 0.94 : stageCoverButton.hovered ? 1.04 : 1.0
+                Behavior on scale { NumberAnimation { duration: Theme.durHover; easing.type: Easing.OutCubic } }
+                background: Item {}
+                contentItem: Item {
+                    Cover {
+                        anchors.fill: parent
+                        edge: 8
+                        source: bar.library.currentTrack.art || ""
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 8
+                        color: "transparent"
+                        border.color: "#2effffff"
+                        border.width: 1
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 8
+                        color: "#77000000"
+                        opacity: stageCoverButton.hovered ? 1.0 : 0.0
+                        visible: opacity > 0.01
+                        Behavior on opacity { NumberAnimation { duration: Theme.durHover } }
+                        Symbol {
+                            anchors.centerIn: parent
+                            width: 16
+                            height: 16
+                            name: "down"
+                            tint: "white"
+                            transform: Translate {
+                                y: stageCoverButton.hovered ? 0 : -4
+                                Behavior on y { NumberAnimation { duration: Theme.durHover; easing.type: Easing.OutCubic } }
+                            }
                         }
                     }
                 }
@@ -209,6 +359,7 @@ Rectangle {
                         textFormat: Text.PlainText
                         color: bar.ink
                         font.pixelSize: 14
+                        font.weight: bar.stage ? Font.Medium : Font.Normal
                         elide: Text.ElideRight
                     }
                     Label {
@@ -218,7 +369,7 @@ Rectangle {
                               : bar.hasTrack ? " - " + (bar.library.currentTrack.artist || "") + (bar.library.preview ? "（试听）" : "")
                               : ""
                         textFormat: Text.PlainText
-                        color: Theme.muted
+                        color: bar.stage ? "#96ffffff" : Theme.muted
                         font.pixelSize: 12
                         elide: Text.ElideRight
                     }
@@ -265,8 +416,9 @@ Rectangle {
                     Label {
                         Layout.leftMargin: 4
                         visible: bar.stage
-                        text: Theme.time(bar.library.playbackPosition) + " / " + Theme.time(bar.duration)
-                        color: Theme.muted
+                        text: Theme.time(stageSeekArea.dragging ? stageSeekArea.dragFraction * bar.duration : bar.library.playbackPosition)
+                              + " / " + Theme.time(bar.duration)
+                        color: "#96ffffff"
                         font.pixelSize: 11
                     }
                 }
@@ -283,12 +435,22 @@ Rectangle {
                 Layout.alignment: Qt.AlignHCenter
                 spacing: 14
                 BarButton {
+                    id: barHeart
                     symbol: "heart"
                     filled: bar.liked
                     tint: bar.liked ? Theme.accent : bar.soft
                     text: bar.liked ? "取消喜欢" : "喜欢"
                     enabled: bar.hasTrack
-                    onClicked: bar.library.loggedIn ? bar.library.toggleLike() : bar.loginRequested()
+                    onClicked: {
+                        if (!bar.liked && bar.library.loggedIn)
+                            barHeartPop.restart()
+                        bar.library.loggedIn ? bar.library.toggleLike() : bar.loginRequested()
+                    }
+                    SequentialAnimation {
+                        id: barHeartPop
+                        NumberAnimation { target: barHeart.contentItem; property: "scale"; to: 1.3; duration: 110; easing.type: Easing.OutCubic }
+                        NumberAnimation { target: barHeart.contentItem; property: "scale"; to: 1.0; duration: 190; easing.type: Easing.OutBack }
+                    }
                 }
                 BarButton {
                     symbol: "previous"
@@ -368,17 +530,128 @@ Rectangle {
 
         RowLayout {
             Layout.preferredWidth: 330
-            Layout.minimumWidth: 170
+            Layout.minimumWidth: bar.stage ? 213 : 249
             Layout.fillWidth: true
             spacing: 4
             Item { Layout.fillWidth: true }
+            BarButton {
+                id: qualityButton
+                symbol: ""
+                glyph: bar.bitrateText || bar.currentQualityName || "音质"
+                Layout.preferredWidth: 72
+                implicitHeight: 32
+                iconSize: 15
+                text: bar.currentQualityDetail ? "播放音质 · " + bar.currentQualityDetail : "播放音质"
+                selected: qualityMenu.opened
+                onClicked: qualityMenu.popup(qualityButton, 0, -qualityMenu.implicitHeight - 6)
+            }
+            Menu {
+                id: qualityMenu
+                width: 246
+                padding: 6
+                background: Rectangle {
+                    radius: 8
+                    color: Theme.panel
+                    border.color: Theme.line
+                }
+                Label {
+                    leftPadding: 10
+                    topPadding: 8
+                    bottomPadding: 6
+                    text: bar.library.queueIndex >= 0 ? "本曲音质" : "首选音质"
+                    color: Theme.text
+                    font.bold: true
+                    font.pixelSize: 13
+                }
+                Instantiator {
+                    model: bar.library.availableQualities
+                    delegate: MenuItem {
+                        id: qualityEntry
+                        required property string modelData
+                        // The level this song resolves to under the current preference.
+                        readonly property bool preferred: modelData === bar.library.effectiveQuality
+                        text: bar.qualityNames[modelData]
+                        implicitHeight: 30
+                        enabled: !bar.library.playbackBusy
+                        Accessible.checkable: true
+                        Accessible.checked: preferred
+                        onTriggered: bar.library.selectQuality(modelData)
+                        contentItem: RowLayout {
+                            Label {
+                                Layout.fillWidth: true
+                                leftPadding: 6
+                                text: qualityEntry.text
+                                color: !qualityEntry.enabled ? Theme.muted : qualityEntry.preferred ? Theme.accent : Theme.text
+                                font.pixelSize: 12
+                            }
+                            Symbol {
+                                Layout.preferredWidth: 14
+                                Layout.preferredHeight: 14
+                                Layout.rightMargin: 6
+                                visible: qualityEntry.preferred
+                                name: "check"
+                                tint: Theme.accent
+                            }
+                        }
+                        background: Rectangle {
+                            radius: 5
+                            color: Theme.interactive("transparent", qualityEntry.highlighted, qualityEntry.down)
+                        }
+                    }
+                    onObjectAdded: (index, object) => qualityMenu.insertItem(index + 1, object)
+                    onObjectRemoved: (index, object) => qualityMenu.removeItem(object)
+                }
+                Label {
+                    width: qualityMenu.availableWidth
+                    leftPadding: 10
+                    rightPadding: 10
+                    topPadding: 6
+                    bottomPadding: 6
+                    visible: bar.library.qualitiesLoading || bar.library.availableQualities.length === 0
+                    height: visible ? implicitHeight : 0
+                    text: bar.library.qualitiesLoading ? "正在读取本曲音质…" : "本曲暂无可选音质"
+                    color: Theme.muted
+                    font.pixelSize: 11
+                }
+                Label {
+                    width: qualityMenu.availableWidth
+                    leftPadding: 10
+                    rightPadding: 10
+                    topPadding: 6
+                    bottomPadding: 2
+                    visible: bar.library.effectiveQuality.length > 0
+                             && bar.library.effectiveQuality !== bar.library.preferredQuality
+                    height: visible ? implicitHeight : 0
+                    text: "首选「" + (bar.qualityNames[bar.library.preferredQuality] || bar.library.preferredQuality)
+                          + "」本曲不可用，已自动选择「"
+                          + (bar.qualityNames[bar.library.effectiveQuality] || bar.library.effectiveQuality) + "」"
+                    wrapMode: Text.Wrap
+                    color: Theme.secondary
+                    font.pixelSize: 11
+                }
+                Label {
+                    // Fixed width: the live bitrate changes this text every second, and a
+                    // content-sized width would feed back into the collapsed height below.
+                    width: qualityMenu.availableWidth
+                    elide: Text.ElideRight
+                    leftPadding: 10
+                    rightPadding: 10
+                    topPadding: 6
+                    bottomPadding: 6
+                    visible: bar.currentQualityDetail.length > 0
+                    height: visible ? implicitHeight : 0
+                    text: "当前 · " + bar.currentQualityDetail
+                    color: Theme.secondary
+                    font.pixelSize: 11
+                }
+            }
             BarButton {
                 symbol: bar.library.audio.muted || bar.library.audio.volume === 0 ? "muted" : "volume"
                 text: bar.library.audio.muted || bar.library.audio.volume === 0 ? "恢复声音" : "静音"
                 onClicked: bar.library.toggleMute()
             }
             PlayerSlider {
-                Layout.preferredWidth: 86
+                Layout.preferredWidth: bar.width < 1020 ? 48 : 86
                 from: 0
                 to: 1
                 value: bar.library.audio.muted ? 0 : bar.library.audio.volume
@@ -415,7 +688,8 @@ Rectangle {
                     model: [
                         { key: "vinyl", label: "黑胶胶囊（风格 B）" },
                         { key: "stage", label: "舞台双轨（风格 C）" },
-                        { key: "card",  label: "唱片铭牌（风格 D）" }
+                        { key: "card",  label: "唱片铭牌（风格 D）" },
+                        { key: "pure",  label: "透明纯字（风格 E）" }
                     ]
                     delegate: MenuItem {
                         id: styleEntry
@@ -501,7 +775,20 @@ Rectangle {
         y: -height - 8
         width: 300
         padding: 10
+        transformOrigin: Popup.BottomRight
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 170; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.94; to: 1.0; duration: 190; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.curveOut }
+            }
+        }
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 120; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 120; easing.type: Easing.OutCubic }
+            }
+        }
         background: Rectangle {
             color: Theme.panel
             radius: 10

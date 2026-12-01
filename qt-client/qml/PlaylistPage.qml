@@ -56,8 +56,18 @@ Item {
             Layout.topMargin: 6
             spacing: 26
             Item {
+                id: heroCoverBox
                 Layout.preferredWidth: 180
                 Layout.preferredHeight: 180
+                HoverHandler { id: heroHover }
+                scale: heroHover.hovered ? 1.025 : 1.0
+                Behavior on scale {
+                    NumberAnimation {
+                        duration: Theme.durEnter
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.curveOut
+                    }
+                }
                 Cover {
                     anchors.fill: parent
                     edge: 10
@@ -205,11 +215,18 @@ Item {
                 text: page.filter
                 onTextEdited: page.filter = text
                 Accessible.name: "在歌单内搜索"
-                Behavior on Layout.preferredWidth { NumberAnimation { duration: 120 } }
+                Behavior on Layout.preferredWidth {
+                    NumberAnimation {
+                        duration: Theme.durMove
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.curveOut
+                    }
+                }
                 background: Rectangle {
                     radius: 15
                     color: Theme.field
                     border.color: filterField.activeFocus ? Theme.accent : Theme.line
+                    Behavior on border.color { ColorAnimation { duration: Theme.durHover } }
                 }
                 Symbol {
                     x: 10

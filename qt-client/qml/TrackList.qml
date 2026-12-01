@@ -257,16 +257,32 @@ ListView {
         property var liked: undefined
         readonly property bool isLiked: liked !== undefined ? liked : list.liked(modelData.id)
         readonly property bool isCurrent: modelData.id === list.currentId
-        readonly property bool active: hover.hovered
+        // Rows sliding under a still pointer must not light up one after another while the
+        // list scrolls: that starts animations and shows each row's icon buttons.
+        readonly property bool active: hover.hovered && !list.moving
         width: list.width - 14
         height: 56
 
         Rectangle {
             anchors.fill: parent
             radius: 8
-            color: row.active ? Theme.panel : "transparent"
+            color: row.active ? Theme.panel : row.isCurrent ? Qt.alpha(Theme.accent, Theme.dark ? 0.08 : 0.05) : "transparent"
+            Behavior on color { enabled: !list.moving; ColorAnimation { duration: Theme.durHover } }
             border.width: row.active && !Theme.dark ? 1 : 0
             border.color: Theme.line
+        }
+        // Subtle left accent rail for the currently playing track
+        Rectangle {
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            width: 3
+            height: row.isCurrent ? 22 : 0
+            radius: 1.5
+            color: Theme.accent
+            opacity: row.isCurrent ? 1 : 0
+            visible: opacity > 0
+            Behavior on height { enabled: !list.moving; NumberAnimation { duration: Theme.durMove; easing.type: Easing.OutCubic } }
+            Behavior on opacity { enabled: !list.moving; NumberAnimation { duration: Theme.durHover } }
         }
         HoverHandler { id: hover }
         TapHandler {
@@ -286,18 +302,53 @@ ListView {
                 Layout.fillHeight: true
                 Label {
                     anchors.centerIn: parent
-                    visible: !hover.hovered && !row.isCurrent
+                    visible: !row.active && !row.isCurrent
                     text: String(row.index + 1).padStart(2, "0")
                     color: Theme.muted
                     font.pixelSize: 12
+                }
+                // Live 3-bar audio equalizer for the currently playing row (when not hovered)
+                // Only the playing row builds the bars, so recycled rows stay light.
+                Loader {
+                    anchors.centerIn: parent
+                    active: row.isCurrent && list.playing && !row.active
+                    sourceComponent: Row {
+                        spacing: 2.5
+                        height: 15
+                        Repeater {
+                            model: 3
+                            delegate: Rectangle {
+                                id: eqBar
+                                required property int index
+                                width: 2.5
+                                height: 6
+                                radius: 1.25
+                                color: Theme.accent
+                                anchors.bottom: parent ? parent.bottom : undefined
+                                SequentialAnimation on height {
+                                    loops: Animation.Infinite
+                                    NumberAnimation {
+                                        to: eqBar.index === 1 ? 15 : eqBar.index === 0 ? 12 : 14
+                                        duration: 240 + eqBar.index * 85
+                                        easing.type: Easing.InOutSine
+                                    }
+                                    NumberAnimation {
+                                        to: eqBar.index === 1 ? 5 : 4
+                                        duration: 260 + eqBar.index * 70
+                                        easing.type: Easing.InOutSine
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 IconButton {
                     anchors.centerIn: parent
                     width: 28
                     height: 28
                     iconSize: 15
-                    visible: hover.hovered || row.isCurrent
-                    symbol: row.isCurrent && list.playing && !hover.hovered ? "music" : "play"
+                    visible: row.active || (row.isCurrent && !list.playing)
+                    symbol: "play"
                     tint: row.isCurrent ? Theme.accent : Theme.secondary
                     text: "播放"
                     onClicked: list.activated(row.index)
@@ -349,7 +400,11 @@ ListView {
                     }
                 }
                 RowLayout {
-                    visible: hover.hovered && list.width > 520
+                    id: rowActions
+                    readonly property bool shown: row.active && list.width > 520
+                    opacity: shown ? 1.0 : 0.0
+                    visible: opacity > 0.01 && list.width > 520
+                    Behavior on opacity { enabled: !list.moving; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
                     spacing: 0
                     IconButton {
                         symbol: "collect"
@@ -396,6 +451,7 @@ ListView {
                 Layout.preferredWidth: 36
                 Layout.fillHeight: true
                 IconButton {
+                    id: rowHeart
                     readonly property bool on: row.isLiked
                     anchors.verticalCenter: parent.verticalCenter
                     x: -6
@@ -406,7 +462,16 @@ ListView {
                     filled: on
                     tint: on ? Theme.accent : Theme.muted
                     text: on ? "取消喜欢" : "喜欢"
-                    onClicked: list.requestLike(row.modelData.id)
+                    onClicked: {
+                        if (!on)
+                            heartPop.restart()
+                        list.requestLike(row.modelData.id)
+                    }
+                    SequentialAnimation {
+                        id: heartPop
+                        NumberAnimation { target: rowHeart.contentItem; property: "scale"; to: 1.28; duration: 110; easing.type: Easing.OutCubic }
+                        NumberAnimation { target: rowHeart.contentItem; property: "scale"; to: 1.0; duration: 180; easing.type: Easing.OutBack }
+                    }
                 }
             }
             Label {

@@ -1,6 +1,9 @@
 #pragma once
 
+#include "AudioAnalyzer.h"
 #include "AudioCache.h"
+#include "BitrateMeter.h"
+#include "LyricDirector.h"
 #include "NeteaseApi.h"
 #include "ResponseStore.h"
 #include "TrackModel.h"
@@ -12,6 +15,7 @@
 #include <QMediaPlayer>
 #include <QNetworkAccessManager>
 #include <QObject>
+#include <QPoint>
 #include <QStringList>
 #include <QSet>
 #include <QTimer>
@@ -64,6 +68,16 @@ class Library : public QObject
     Q_PROPERTY(int queueIndex READ queueIndex NOTIFY queueChanged)
     Q_PROPERTY(QVariantMap currentTrack READ currentTrack NOTIFY queueChanged)
     Q_PROPERTY(bool playbackBusy READ playbackBusy NOTIFY playbackChanged)
+    Q_PROPERTY(QStringList qualityLevels READ qualityLevels CONSTANT)
+    Q_PROPERTY(QString preferredQuality READ preferredQuality NOTIFY preferredQualityChanged)
+    Q_PROPERTY(QString currentQuality READ currentQuality NOTIFY playbackChanged)
+    Q_PROPERTY(QStringList availableQualities READ availableQualities NOTIFY availableQualitiesChanged)
+    Q_PROPERTY(QString effectiveQuality READ effectiveQuality NOTIFY availableQualitiesChanged)
+    Q_PROPERTY(bool qualitiesLoading READ qualitiesLoading NOTIFY availableQualitiesChanged)
+    Q_PROPERTY(int currentBitrate READ currentBitrate NOTIFY playbackChanged)
+    // Bitrate of the audio playing right now (about one second around the play position).
+    Q_PROPERTY(int liveBitrate READ liveBitrate NOTIFY liveBitrateChanged)
+    Q_PROPERTY(QVariantMap audioTrackInfo READ audioTrackInfo NOTIFY audioTrackInfoChanged)
     Q_PROPERTY(bool recoveringPlayback READ recoveringPlayback NOTIFY playbackChanged)
     Q_PROPERTY(qint64 playbackPosition READ playbackPosition NOTIFY playbackPositionChanged)
     Q_PROPERTY(qint64 playbackDuration READ playbackDuration NOTIFY playbackDurationChanged)
@@ -103,6 +117,8 @@ class Library : public QObject
     Q_PROPERTY(QString outputId READ outputId NOTIFY outputChanged)
     Q_PROPERTY(QMediaPlayer *media READ media CONSTANT)
     Q_PROPERTY(QAudioOutput *audio READ audio CONSTANT)
+    Q_PROPERTY(AudioAnalyzer *analyzer READ analyzer CONSTANT)
+    Q_PROPERTY(LyricDirector *director READ director CONSTANT)
     QML_ELEMENT
     QML_UNCREATABLE("Supplied by the application")
 
@@ -158,6 +174,15 @@ public:
     int queueIndex() const { return m_queueIndex; }
     QVariantMap currentTrack() const;
     bool playbackBusy() const { return m_playbackBusy; }
+    QStringList qualityLevels() const;
+    QString preferredQuality() const { return m_preferredQuality; }
+    QString currentQuality() const { return m_playingAudio.source.level; }
+    QStringList availableQualities() const;
+    QString effectiveQuality() const;
+    bool qualitiesLoading() const { return m_qualitiesLoading; }
+    int currentBitrate() const { return m_playingAudio.source.bitrate; }
+    int liveBitrate() const { return m_liveBitrate; }
+    QVariantMap audioTrackInfo() const;
     bool recoveringPlayback() const { return m_playbackBusy && m_resumePosition >= 0; }
     bool canSeekPlayback() const;
     qint64 playbackPosition() const { return m_resumePosition >= 0 ? m_resumePosition : m_media.position() + m_positionBase; }
@@ -193,6 +218,8 @@ public:
     QString outputId() const { return m_outputId; }
     QMediaPlayer *media() { return &m_media; }
     QAudioOutput *audio() { return &m_audio; }
+    AudioAnalyzer *analyzer() { return &m_analyzer; }
+    LyricDirector *director() { return &m_director; }
 
     Q_INVOKABLE void refreshDiscovery(bool force = false);
     Q_INVOKABLE void search(const QString &term, const QString &type = QStringLiteral("1"));
@@ -233,12 +260,16 @@ public:
     Q_INVOKABLE void createPlaylist(const QString &name);
     Q_INVOKABLE void selectOutput(const QString &id);
     Q_INVOKABLE void toggleMute();
+    // Global mouse position; locked desktop lyrics ignore the mouse and poll this instead.
+    Q_INVOKABLE QPoint cursorPosition() const;
     Q_INVOKABLE void playCollection(const QVariantList &tracks, int index);
     Q_INVOKABLE void playIndex(int index);
     Q_INVOKABLE void togglePlayback();
     Q_INVOKABLE void switchAudioStream();
+    Q_INVOKABLE void selectQuality(const QString &level);
     Q_INVOKABLE void seekPlayback(qint64 position);
     Q_INVOKABLE void loadCurrentLyrics(bool retry = false);
+    Q_INVOKABLE void directCurrentTrack(bool forceRegenerate = false);
     Q_INVOKABLE void previous();
     Q_INVOKABLE void next();
 
@@ -254,6 +285,10 @@ signals:
     void playlistChanged();
     void queueChanged();
     void playbackChanged();
+    void audioTrackInfoChanged();
+    void liveBitrateChanged();
+    void preferredQualityChanged();
+    void availableQualitiesChanged();
     void playbackPositionChanged();
     void playbackDurationChanged();
     void bufferedRangesChanged();
@@ -285,7 +320,16 @@ private:
     void finishSection(int revision, const QVariantList &items, const QVariantList &tracks, const QString &error);
     void startQueueIndex(int index);
     void requestTrackSource(qint64 resumePosition, bool playWhenReady = true, bool keepCurrent = false);
-    void resolveAudio(const QString &id, int bitrate, AudioCache::SourceReady ready);
+    void resolveAudio(const QString &id, const QString &level, AudioCache::SourceReady ready);
+    static QString qualityName(const QString &level);
+    void startBitrateMeter();
+    void updateLiveBitrate();
+    // Levels this song offers that the signed-in account may play, in qualityLevels() order.
+    // `known` is false when the lookup failed; the server then picks the level itself.
+    using QualitiesReady = std::function<void(const QStringList &available, bool known)>;
+    void lookupQualities(const QString &id, QualitiesReady done);
+    void refreshCurrentQualities();
+    QString pickQuality(const QString &preferred, const QStringList &available, bool known) const;
     void prefetchNextTrack();
     enum class Step { Manual, Automatic, Skip };
     int stepIndex(int direction, Step step);
@@ -304,12 +348,17 @@ private:
     AudioCache m_audioCache;
     QTimer m_loginPoll;
     QTimer m_bufferUpdate;
+    BitrateMeter m_bitrateMeter;
+    QTimer m_bitrateTick;
+    int m_liveBitrate = 0;
     QMediaDevices m_devices;
     QUrl m_api;
     QString m_backendStatus = QStringLiteral("正在连接");
     QAudioOutput m_audio;
     AudioCache::Asset m_playingAudio;
     QMediaPlayer m_media;
+    AudioAnalyzer m_analyzer;
+    LyricDirector m_director;
 
     NeteaseApi m_neteaseApi;
     bool m_nativeApi = false;
@@ -412,7 +461,16 @@ private:
     qint64 m_positionBase = 0;
     qint64 m_durationBeforeSeek = 0;
     int m_streamRetries = 0;
-    int m_streamBitrate = 0;
+    QString m_preferredQuality = QStringLiteral("higher");
+    QString m_streamLevel;
+    bool m_announceQuality = false;   // the user picked a level; report if the server gives another
+    QHash<QString, QStringList> m_qualityCache;
+    QHash<QString, QList<QualitiesReady>> m_qualityWaiters;
+    int m_qualityGeneration = 0;      // bumps when the account changes; older lookups are not cached
+    QString m_qualitiesId;
+    QStringList m_currentQualities;
+    bool m_qualitiesKnown = false;
+    bool m_qualitiesLoading = false;
     bool m_preview = false;
     int m_pendingDiscovery = 0;
     int m_discoveryRevision = 0;

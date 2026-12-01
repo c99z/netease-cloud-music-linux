@@ -33,10 +33,23 @@ GridLayout {
                 onTriggered: if (typeof prefetcher !== "undefined") prefetcher.prefetchCollection(card.modelData)
             }
             onHoveredChanged: hovered ? warm.restart() : warm.stop()
+            scale: card.down ? 0.985 : 1.0
+            Behavior on scale { NumberAnimation { duration: Theme.durPress; easing.type: Easing.OutCubic } }
+            transform: Translate {
+                y: card.hovered && !card.down ? -3 : 0
+                Behavior on y {
+                    NumberAnimation {
+                        duration: Theme.durMove
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.curveOut
+                    }
+                }
+            }
             background: Rectangle {
                 radius: 10
                 color: Theme.panel
                 border.color: card.visualFocus ? Theme.accent : card.hovered ? Theme.line : "transparent"
+                Behavior on border.color { ColorAnimation { duration: Theme.durHover } }
             }
             contentItem: ColumnLayout {
                 spacing: 10
@@ -45,7 +58,8 @@ GridLayout {
                     Label {
                         Layout.fillWidth: true
                         text: card.modelData.title
-                        color: Theme.text
+                        color: card.hovered ? Theme.accent : Theme.text
+                        Behavior on color { ColorAnimation { duration: Theme.durHover } }
                         font.pixelSize: 16
                         font.weight: Font.Bold
                         elide: Text.ElideRight
@@ -62,10 +76,19 @@ GridLayout {
                     Item {
                         Layout.preferredWidth: 66
                         Layout.preferredHeight: 66
+                        clip: rankCover.scale > 1
                         Cover {
+                            id: rankCover
                             anchors.fill: parent
                             edge: 6
                             source: card.modelData.art || ""
+                            scale: card.hovered ? 1.05 : 1.0
+                            Behavior on scale {
+                                NumberAnimation {
+                                    duration: Theme.durEnter
+                                    easing.type: Easing.OutCubic
+                                }
+                            }
                         }
                         Rectangle {
                             anchors.centerIn: parent
@@ -73,7 +96,17 @@ GridLayout {
                             height: 30
                             radius: 15
                             color: "#f2ffffff"
-                            visible: card.hovered
+                            opacity: card.hovered ? 1.0 : 0.0
+                            scale: rankPlayHover.hovered ? 1.1 : card.hovered ? 1.0 : 0.8
+                            visible: opacity > 0.01
+                            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                            Behavior on scale {
+                                NumberAnimation {
+                                    duration: 200
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: Theme.curveOut
+                                }
+                            }
                             Symbol {
                                 anchors.centerIn: parent
                                 anchors.horizontalCenterOffset: 1
@@ -82,7 +115,7 @@ GridLayout {
                                 name: "play"
                                 tint: Theme.accent
                             }
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            HoverHandler { id: rankPlayHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: strip.played(card.modelData) }
                         }
                     }

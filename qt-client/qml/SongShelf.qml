@@ -31,32 +31,56 @@ GridLayout {
             focusPolicy: Qt.TabFocus
             Accessible.name: modelData.title
             onClicked: shelf.chosen(index)
+            scale: row.down ? 0.985 : 1.0
+            Behavior on scale { NumberAnimation { duration: Theme.durPress; easing.type: Easing.OutCubic } }
             background: Rectangle {
                 radius: 8
                 color: row.hovered ? Theme.panel : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.durHover } }
                 border.color: row.visualFocus ? Theme.accent : row.hovered && !Theme.dark ? Theme.line : "transparent"
+                Behavior on border.color { ColorAnimation { duration: Theme.durHover } }
             }
             contentItem: RowLayout {
                 spacing: 10
                 Item {
                     Layout.preferredWidth: 48
                     Layout.preferredHeight: 48
+                    clip: shelfCover.scale > 1
                     Cover {
+                        id: shelfCover
                         anchors.fill: parent
                         edge: 6
                         source: row.modelData.art || ""
+                        scale: row.hovered ? 1.06 : 1.0
+                        Behavior on scale {
+                            NumberAnimation {
+                                duration: Theme.durMove
+                                easing.type: Easing.OutCubic
+                            }
+                        }
                     }
                     Rectangle {
                         anchors.fill: parent
                         radius: 6
                         color: "#55000000"
-                        visible: row.hovered
+                        opacity: row.hovered ? 1.0 : 0.0
+                        visible: opacity > 0.01
+                        Behavior on opacity { NumberAnimation { duration: Theme.durHover } }
                         Symbol {
                             anchors.centerIn: parent
+                            anchors.horizontalCenterOffset: 1
                             width: 18
                             height: 18
                             name: "play"
                             tint: "white"
+                            scale: row.hovered ? 1.0 : 0.78
+                            Behavior on scale {
+                                NumberAnimation {
+                                    duration: 180
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: Theme.curveOut
+                                }
+                            }
                         }
                     }
                 }

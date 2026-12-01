@@ -25,7 +25,12 @@ const QString eapiDomain = QStringLiteral("https://interfacepc.music.163.com");
 const QByteArray webAgent =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0";
-const QByteArray clientAgent = "NeteaseMusic 9.0.90/5038 (iPhone; iOS 16.2; zh_CN)";
+// The eapi header below claims the Windows desktop client, so the User-Agent must too:
+// /api/song/enhance/player/url/v1 answers -460 ("网络环境存在风险") when an os=pc header
+// arrives with a mobile User-Agent.
+const QByteArray clientAgent =
+    "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36 "
+    "Chrome/91.0.4472.164 NeteaseMusicDesktop/3.1.29.205117";
 // Matches the "pc" device profile the reference API uses for eapi.
 const QByteArray osName = "pc";
 const QByteArray osVersion = "Microsoft-Windows-10-Professional-build-19045-64bit";
@@ -188,6 +193,10 @@ void NeteaseApi::request(const QString &path, QJsonObject data, Crypto crypto, J
         body = NeteaseCrypto::weapi(QJsonDocument(data).toJson(QJsonDocument::Compact));
     } else {
         auto header = eapiHeader();
+        if (path == "/api/song/enhance/player/url/v1" && data.value("level") == "vivid") {
+            header.insert("os", "android");
+            header.insert("appver", "9.5.61");
+        }
         if (!antiCheatToken.isEmpty())
             header.insert("X-antiCheatToken", antiCheatToken);
         data.insert("header", header);
@@ -644,6 +653,21 @@ void NeteaseApi::call(const QString &route, const QUrlQuery &q, bool post, Reply
     } else if (route == "/style/song") {
         weapi("/api/style-tag/home/song", {{"cursor", 0}, {"size", number(q, "size", 20)},
                                             {"tagId", value(q, "tagId")}, {"sort", 0}}, reply);
+    } else if (route == "/song/url/v1") {
+        const auto level = value(q, "level");
+        // The desktop bitrate endpoint supports the three MP3 tiers.
+        static const QHash<QString, int> mp3Rates{
+            {"standard", 128000}, {"higher", 192000}, {"exhigh", 320000}
+        };
+        if (mp3Rates.contains(level)) {
+            eapi("/api/song/enhance/player/url", {{"ids", "[\"" + id + "\"]"}, {"br", mp3Rates.value(level)}}, reply);
+            return;
+        }
+        QJsonObject data{{"ids", "[" + id + "]"}, {"level", level},
+                         {"encodeType", level == "vivid" ? "mp3" : "flac"}};
+        if (level == "sky")
+            data.insert("immerseType", "c51");
+        eapi("/api/song/enhance/player/url/v1", data, reply);
     } else if (route == "/song/url") {
         eapi("/api/song/enhance/player/url",
              {{"ids", "[\"" + id + "\"]"}, {"br", number(q, "br", 999000)}}, reply);
@@ -652,6 +676,8 @@ void NeteaseApi::call(const QString &route, const QUrlQuery &q, bool post, Reply
         for (const auto &one : value(q, "ids").split(u',', Qt::SkipEmptyParts))
             parts.append(QStringLiteral("{\"id\":%1}").arg(one.trimmed()));
         weapi("/api/v3/song/detail", {{"c", u'[' + parts.join(u',') + u']'}}, reply);
+    } else if (route == "/song/music/detail") {
+        eapi("/api/song/music/detail/get", {{"songId", id}}, reply);
     } else if (route == "/lyric") {
         eapi("/api/song/lyric", {{"id", id}, {"tv", -1}, {"lv", -1}, {"rv", -1}, {"kv", -1}, {"_nmclfl", 1}}, reply);
     } else if (route == "/lyric/new") {

@@ -16,6 +16,7 @@ Rectangle {
     signal createRequested()
 
     color: Theme.rail
+    Behavior on color { ColorAnimation { duration: Theme.durMove; easing.type: Easing.OutCubic } }
 
     component NavRow: AbstractButton {
         id: nav
@@ -28,15 +29,21 @@ Rectangle {
         onHoveredChanged: if (hovered && section.length && typeof prefetcher !== "undefined") prefetcher.prefetchSection(section)
         focusPolicy: Qt.TabFocus
         Accessible.name: text
+        scale: nav.down ? 0.975 : 1.0
+        Behavior on scale { NumberAnimation { duration: Theme.durPress; easing.type: Easing.OutCubic } }
         background: Rectangle {
             radius: 8
             color: nav.selected ? Theme.accent : Theme.interactive("transparent", nav.hovered, nav.down)
+            Behavior on color { ColorAnimation { duration: Theme.durHover; easing.type: Easing.OutCubic } }
             border.width: nav.visualFocus ? 1 : 0
             border.color: Theme.accent
         }
         contentItem: RowLayout {
             spacing: 9
-            Item { Layout.preferredWidth: 4 }
+            Item {
+                Layout.preferredWidth: nav.hovered && !nav.selected ? 6 : 4
+                Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.durHover; easing.type: Easing.OutCubic } }
+            }
             Symbol {
                 Layout.preferredWidth: 17
                 Layout.preferredHeight: 17
@@ -48,6 +55,7 @@ Rectangle {
                 Layout.fillWidth: true
                 text: nav.text
                 color: nav.selected ? "white" : Theme.text
+                Behavior on color { ColorAnimation { duration: Theme.durHover } }
                 font.pixelSize: 14
                 font.weight: nav.selected ? Font.Medium : Font.Normal
                 elide: Text.ElideRight
@@ -70,15 +78,21 @@ Rectangle {
         onHoveredChanged: hovered ? warm.restart() : warm.stop()
         focusPolicy: Qt.TabFocus
         Accessible.name: playlist.title
+        scale: row.down ? 0.975 : 1.0
+        Behavior on scale { NumberAnimation { duration: Theme.durPress; easing.type: Easing.OutCubic } }
         background: Rectangle {
             radius: 8
             color: row.selected ? Theme.accent : Theme.interactive("transparent", row.hovered, row.down)
+            Behavior on color { ColorAnimation { duration: Theme.durHover; easing.type: Easing.OutCubic } }
             border.width: row.visualFocus ? 1 : 0
             border.color: Theme.accent
         }
         contentItem: RowLayout {
             spacing: 8
-            Item { Layout.preferredWidth: 2 }
+            Item {
+                Layout.preferredWidth: row.hovered && !row.selected ? 4 : 2
+                Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.durHover; easing.type: Easing.OutCubic } }
+            }
             Cover {
                 Layout.preferredWidth: 30
                 Layout.preferredHeight: 30
@@ -90,6 +104,7 @@ Rectangle {
                 text: row.playlist.title
                 textFormat: Text.PlainText
                 color: row.selected ? "white" : Theme.text
+                Behavior on color { ColorAnimation { duration: Theme.durHover } }
                 font.pixelSize: 12
                 lineHeight: .95
                 wrapMode: Text.Wrap
@@ -126,13 +141,21 @@ Rectangle {
                 Label {
                     text: group.text
                     color: toggle.hovered ? Theme.text : Theme.muted
+                    Behavior on color { ColorAnimation { duration: Theme.durHover } }
                     font.pixelSize: 12
                 }
                 Symbol {
                     Layout.preferredWidth: 11
                     Layout.preferredHeight: 11
-                    name: group.expanded ? "up" : "down"
-                    tint: Theme.muted
+                    name: "down"
+                    tint: toggle.hovered ? Theme.text : Theme.muted
+                    rotation: group.expanded ? 180 : 0
+                    Behavior on rotation {
+                        NumberAnimation {
+                            duration: Theme.durMove
+                            easing.type: Easing.OutCubic
+                        }
+                    }
                 }
                 Item { Layout.fillWidth: true }
             }
@@ -246,22 +269,42 @@ Rectangle {
                     onToggled: rail.showCreated = !rail.showCreated
                     onAdded: rail.library.loggedIn ? rail.createRequested() : rail.loginRequested()
                 }
-                Repeater {
-                    model: rail.showCreated ? rail.library.createdPlaylists : []
-                    delegate: PlaylistRow {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        playlist: modelData
-                        selected: rail.selectedPlaylist === modelData.id
-                        onClicked: rail.playlistChosen(modelData)
-                    }
-                }
-                NavRow {
+                Item {
                     Layout.fillWidth: true
-                    visible: rail.showCreated && !rail.library.loggedIn
-                    glyph: "user"
-                    text: "登录后同步歌单"
-                    onClicked: rail.loginRequested()
+                    Layout.preferredHeight: rail.showCreated ? createdGroupCol.implicitHeight : 0
+                    clip: true
+                    opacity: rail.showCreated ? 1 : 0
+                    visible: Layout.preferredHeight > 0.5
+                    Behavior on Layout.preferredHeight {
+                        NumberAnimation {
+                            duration: Theme.durMove
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.curveOut
+                        }
+                    }
+                    Behavior on opacity { NumberAnimation { duration: Theme.durHover } }
+                    ColumnLayout {
+                        id: createdGroupCol
+                        width: parent.width
+                        spacing: 2
+                        Repeater {
+                            model: rail.library.createdPlaylists
+                            delegate: PlaylistRow {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                playlist: modelData
+                                selected: rail.selectedPlaylist === modelData.id
+                                onClicked: rail.playlistChosen(modelData)
+                            }
+                        }
+                        NavRow {
+                            Layout.fillWidth: true
+                            visible: !rail.library.loggedIn
+                            glyph: "user"
+                            text: "登录后同步歌单"
+                            onClicked: rail.loginRequested()
+                        }
+                    }
                 }
 
                 Divider { visible: rail.library.savedPlaylists.length > 0 }
@@ -271,14 +314,34 @@ Rectangle {
                     expanded: rail.showSaved
                     onToggled: rail.showSaved = !rail.showSaved
                 }
-                Repeater {
-                    model: rail.showSaved ? rail.library.savedPlaylists : []
-                    delegate: PlaylistRow {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        playlist: modelData
-                        selected: rail.selectedPlaylist === modelData.id
-                        onClicked: rail.playlistChosen(modelData)
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: rail.showSaved && rail.library.savedPlaylists.length > 0 ? savedGroupCol.implicitHeight : 0
+                    clip: true
+                    opacity: rail.showSaved ? 1 : 0
+                    visible: Layout.preferredHeight > 0.5
+                    Behavior on Layout.preferredHeight {
+                        NumberAnimation {
+                            duration: Theme.durMove
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.curveOut
+                        }
+                    }
+                    Behavior on opacity { NumberAnimation { duration: Theme.durHover } }
+                    ColumnLayout {
+                        id: savedGroupCol
+                        width: parent.width
+                        spacing: 2
+                        Repeater {
+                            model: rail.library.savedPlaylists
+                            delegate: PlaylistRow {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                playlist: modelData
+                                selected: rail.selectedPlaylist === modelData.id
+                                onClicked: rail.playlistChosen(modelData)
+                            }
+                        }
                     }
                 }
                 Item { Layout.preferredHeight: 10 }
